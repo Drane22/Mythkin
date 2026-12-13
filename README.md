@@ -2,6 +2,8 @@
 
 *What monster hides in your name?* Created by **Drane**.
 
+**Try it: [mythkin-eta.vercel.app](https://mythkin-eta.vercel.app/)**
+
 ![Mythkin's intro screen: "What monster hides in your name?" above a pixel-art monster on a floating island](docs/screenshots/hero.png)
 
 Type a name and Mythkin summons the one creature that belongs to it: a chunky, pixel-rendered 3D monster standing on a little night-time diorama, breathing, blinking, watching your cursor and reacting when you poke it. The same name always gives the same monster; **reroll** gives the same name a new roll.
@@ -48,7 +50,7 @@ Names never leave your device unless you choose to share a link.
 - **Share:** a trading card (portrait or square) with a QR code that opens the exact monster, plus a copyable link (`?v=5&n=…&r=…`). Older v1–v4 links still open their name in v5.
 - **Play:** drag to spin, tap to poke, move the cursor and it watches you.
 
-<p align="center"><img src="docs/screenshots/card.png" width="360" alt="Trading card for Hiro, a Legendary Persian monster with stone skin and a chrome film, with a QR code"></p>
+<p align="center"><img src="docs/screenshots/card.png" width="360" alt="Trading card for Hiro, a Legendary Persian monster with stone skin and a chrome film, with a QR code that opens Hiro on the live site"></p>
 <p align="center"><em>A share card. The QR code opens this exact monster.</em></p>
 
 ## Development
