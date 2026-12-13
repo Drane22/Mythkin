@@ -138,6 +138,14 @@ export default function App() {
     return () => ro.disconnect();
   }, [genome, intro]);
 
+  // The share sheet covers the stage: stop rendering underneath it.
+  useEffect(() => {
+    const st = stage.current;
+    if (!st || !sheet) return;
+    st.stop();
+    return () => st.start();
+  }, [sheet]);
+
   const toggleSound = () => {
     const on = !sound;
     setSound(on);

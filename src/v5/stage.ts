@@ -146,6 +146,7 @@ export class Stage {
   private pixel = 3;
   /** CSS pixels at the bottom of the stage covered by UI; the monster is framed in the area above. */
   private inset = 0;
+  private centre = new THREE.Vector3();
   /** One material per compiled effect shader, never disposed, so later monsters reuse the program instead of relinking it. */
   private pinned = new Map<string, THREE.Material>();
   private keyLight: THREE.DirectionalLight;
@@ -266,7 +267,16 @@ export class Stage {
   start(): void {
     if (this.raf) return;
     this.clock.start();
-    const loop = () => { this.raf = requestAnimationFrame(loop); this.tick(); };
+    // Capped near 60 fps: high-refresh screens (120/144 Hz) would otherwise render the scene twice as often for
+    // no visible gain in chunky pixel art. Skipped frames just let the clock's delta grow, so motion speed is unchanged.
+    const step = 1000 / 60;
+    let last = -1e9;
+    const loop = (now: number) => {
+      this.raf = requestAnimationFrame(loop);
+      if (now - last < step - 2) return;
+      last = Math.max(last + step, now - step); // fixed steps, so 144 Hz still averages ~60 fps
+      this.tick();
+    };
     this.raf = requestAnimationFrame(loop);
   }
 
@@ -493,7 +503,7 @@ export class Stage {
     }
     if (this.live) {
       this.useLive(this.live);
-      const c = new THREE.Vector3(0, this.live.rig.height * 0.5, 0).project(this.camera);
+      const c = this.centre.set(0, this.live.rig.height * 0.5, 0).project(this.camera);
       (U.tCenter.value as THREE.Vector2).set(c.x * 0.5 + 0.5, c.y * 0.5 + 0.5);
       U.cFar.value = this.camera.far;
       (U.haze.value as THREE.Color).set(MYTHOS[this.live.genome.mythology].sky.bottom);
