@@ -146,6 +146,8 @@ export class Stage {
   private pixel = 3;
   /** CSS pixels at the bottom of the stage covered by UI; the monster is framed in the area above. */
   private inset = 0;
+  /** One material per compiled effect shader, never disposed, so later monsters reuse the program instead of relinking it. */
+  private pinned = new Map<string, THREE.Material>();
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
@@ -241,7 +243,7 @@ export class Stage {
   setEffects(kinds: EffectKind[], opts?: LookOptions): void {
     if (!this.live) return;
     const l = this.live;
-    l.fx.dispose();
+    l.fx.dispose(this.pin);
     if (opts?.skin !== undefined || opts?.wear !== undefined) {
       l.relief.dispose();
       l.relief = applyRelief(l.rig, l.genome, opts.skin ?? l.genome.skin, opts.wear ?? l.genome.wear);
@@ -275,6 +277,8 @@ export class Stage {
     this.resizeObs.disconnect();
     if (this.trans) this.endTransition();
     if (this.live) this.disposeLive(this.live);
+    for (const m of this.pinned.values()) m.dispose();
+    this.pinned.clear();
     this.rt.dispose(); this.rtPrev.dispose(); this.rtMask.dispose(); this.rtPrevMask.dispose(); this.maskMat.dispose();
     this.renderer.dispose();
     this.canvas.remove();
@@ -387,8 +391,16 @@ export class Stage {
     this.post.uniforms.tMode.value = 0;
   }
 
+  /** Claims a material whose compiled program is not pinned yet (three.js deletes a program once no live material uses it). */
+  private pin = (m: THREE.Material): boolean => {
+    const prog = (this.renderer.properties.get(m) as { currentProgram?: { cacheKey: string } }).currentProgram;
+    if (!prog || this.pinned.has(prog.cacheKey)) return false;
+    this.pinned.set(prog.cacheKey, m);
+    return true;
+  };
+
   private disposeLive(l: Live): void {
-    l.fx.dispose();
+    l.fx.dispose(this.pin);
     l.relief.dispose();
     this.scene.remove(l.group);
     l.group.traverse((n) => { const m = n as THREE.Mesh; if (m.geometry && !n.userData.fxShell) m.geometry.dispose(); });

@@ -71,6 +71,7 @@ export default function App() {
   useEffect(() => {
     const st = new Stage(host.current!);
     stage.current = st;
+    if (import.meta.env.DEV) (window as unknown as { __stage: Stage }).__stage = st; // profiling hook
     st.start();
     const shared = readShareUrl();
     if (shared) { setIntro(false); present(shared, 'ritual'); }

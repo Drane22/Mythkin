@@ -36,10 +36,13 @@ export const FILM_HOME = Object.fromEntries(
 const isFilm = (k: EffectKind): k is FilmKind => (FILMS as string[]).includes(k);
 
 export interface FxContext { camera: THREE.Camera; pointer: THREE.Vector2 | null }
-export interface FxHandle { update(dt: number, t: number, ctx?: FxContext): void; dispose(): void; kinds: EffectKind[] }
+/** dispose(keep) frees the look's materials, except those keep() claims (the stage pins compiled shaders that way). */
+export interface FxHandle { update(dt: number, t: number, ctx?: FxContext): void; dispose(keep?: (m: THREE.Material) => boolean): void; kinds: EffectKind[] }
 
 const COMMON = /* glsl */ `
-uniform float uTime; uniform vec3 uFxTint; uniform float uFxGlitch;
+uniform float uTime; uniform vec3 uFxTint; uniform float uFxGlitch; uniform float uWear;
+// Per-material skin (0 smooth or not skin, 1 scales … 7 patched) and the shadow extra: uniforms, not defines, so every monster shares one compiled program.
+uniform float uSkin; uniform float uShadow;
 uniform mat4 uFxRoot; uniform float uFxScale;
 varying vec3 vFxPos; varying vec3 vFxView; varying vec3 vFxNormal;
 float fxHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -96,33 +99,33 @@ const PAINT = /* glsl */ `
 #else
   float cav = 0.0, cav01 = 0.5;
 #endif
-#ifdef SKIN_SCALES
+if (uSkin == 1.0) {
   k *= mix(0.72, 1.1, cav01);
-#endif
-#ifdef SKIN_FUR
+}
+if (uSkin == 2.0) {
   k *= mix(0.62, 1.12, cav01) * (0.9 + 0.2 * fxNoise(vec3(p.x * 34.0, p.y * 6.0, p.z * 34.0)));
-#endif
-#ifdef SKIN_BARK
+}
+if (uSkin == 3.0) {
   k *= mix(0.5, 1.06, smoothstep(-0.8, 0.6, cav)) * (0.94 + 0.12 * fxNoise(vec3(p.x * 30.0, p.y * 5.0, p.z * 30.0)));
-#endif
-#ifdef SKIN_STONE
+}
+if (uSkin == 4.0) {
   k *= mix(0.5, 1.08, smoothstep(-0.9, 0.7, cav)) * (0.93 + 0.14 * step(0.6, fxHash(floor(p * 40.0))));
-#endif
-#ifdef SKIN_SLIME
+}
+if (uSkin == 5.0) {
   k *= mix(0.8, 1.08, cav01) * mix(1.0, 0.8, smoothstep(0.45, 0.0, p.y));
-#endif
-#ifdef SKIN_FEATHERS
+}
+if (uSkin == 6.0) {
   k *= mix(0.66, 1.1, cav01);
-#endif
-#ifdef SKIN_PATCHED
+}
+if (uSkin == 7.0) {
   { k *= mix(0.62, 1.08, cav01);
     // Stitches across the seams the relief cut.
     float seam = smoothstep(-0.45, -0.75, cav);
     float dash = step(0.5, fract((p.x + p.y + p.z) * 34.0));
     k *= mix(1.0, 1.55, seam * dash); }
-#endif
+}
   // Wear: grime pooling low and in blotches, chipped (lighter) edges, hairline cracks.
-  float wear = FX_WEAR;
+  float wear = uWear;
   if (wear > 0.0) {
     float grime = smoothstep(0.32, 0.0, p.y) * 0.6 + smoothstep(0.58, 0.8, fxNoise(p * 6.0)) * 0.55;
     k *= 1.0 - wear * 0.38 * grime;
@@ -137,7 +140,6 @@ const PAINT = /* glsl */ `
 
 /** Films and extras: run on the lit colour, before it is written. */
 const FILM = /* glsl */ `
-#ifdef FX_FILM
 uniform vec2 uTurn; uniform float uWake; uniform vec2 uTier; uniform float uFilmA; uniform float uFilmB; uniform float uMix;
 uniform vec3 uBow[5];
 const vec2 FX_DIR = vec2(0.906, -0.423);
@@ -227,25 +229,24 @@ void fxFilm(float style, vec3 n, vec3 view, float fres, float lit, float turn, o
     float k = fract(h * 6.3 + turn * 2.4 + dot(face, FX_DIR) * 0.55 + uTime * 0.12);
     sheen = fxTintAt(h * 3.1, vec3(1.0, 0.95, 0.8)) * on * pow(max(0.0, 1.0 - abs(k * 2.0 - 1.0)), 9.0) * 3.2;
   }
-}
-#endif`;
+}`;
 
 const FILM_APPLY = /* glsl */ `
 {
   vec3 fxN = normalize(vFxNormal);
   float fxFres = 1.0 - clamp(abs(dot(fxN, normalize(-vFxView))), 0.0, 1.0);
-#ifdef SKIN_SLIME
+if (uSkin == 5.0) {
   outgoingLight += pow(max(dot(reflect(normalize(vFxView), fxN), normalize(vec3(-0.3, 0.8, 0.5))), 0.0), 14.0) * 0.9
                  + step(0.97, fxHash(floor(vFxPos * 40.0))) * 0.35 + pow(fxFres, 3.0) * 0.25;
-#endif
-#ifdef FX_SHADOW
+}
+if (uShadow > 0.0) {
   outgoingLight = outgoingLight * 0.1 + uFxTint * pow(fxFres, 2.2) * 1.5;
-#endif
-#ifdef FX_GLITCH
+}
+if (uFxGlitch > 0.0) {
   float sl = fxHash(vec3(floor(vFxPos.y * 16.0), floor(uTime * 14.0), 1.0));
   if (uFxGlitch > 0.0 && sl > 0.62) outgoingLight = sl > 0.82 ? vec3(outgoingLight.r * 1.8 + 0.2, 0.05, 0.15) : vec3(0.05, outgoingLight.g * 1.5 + 0.15, outgoingLight.b * 1.8 + 0.2);
-#endif
-#ifdef FX_FILM
+}
+if (uTier.x > 0.0) {
   float lit = clamp(dot(outgoingLight, vec3(0.3, 0.59, 0.11)) * 2.2, 0.0, 1.0);
   float turn = dot(uTurn, FX_DIR);
   float gain = uTier.x * uWake * (0.55 + 0.45 * lit);
@@ -258,7 +259,7 @@ const FILM_APPLY = /* glsl */ `
   }
   if (glass < 1.0) diffuseColor.a *= mix(1.0, glass, uTier.x);
   outgoingLight = outgoingLight * mix(vec3(1.0), max(shade, vec3(0.35)), gain) + gain * sheen;
-#endif
+}
 }
 #include <opaque_fragment>`;
 
@@ -285,7 +286,7 @@ export function applyEffects(rig: Rig, g: Genome, kinds: EffectKind[], opts: Loo
   const bow = (g.rarity === 'FORBIDDEN' ? BOW_FORBIDDEN : BOW).map((h) => new THREE.Color(h));
 
   const uniforms = {
-    uTime: { value: 0 }, uFxTint: { value: new THREE.Color(g.fxTint) }, uFxGlitch: { value: 0 },
+    uWear: { value: wear }, uShadow: { value: extras.includes('shadow') ? 1 : 0 }, uTime: { value: 0 }, uFxTint: { value: new THREE.Color(g.fxTint) }, uFxGlitch: { value: 0 },
     uFxRoot: { value: new THREE.Matrix4() }, uFxScale: { value: Math.max(0.4, rig.height) },
     uTurn: { value: new THREE.Vector2() }, uWake: { value: 1 }, uTier: { value: new THREE.Vector2(amp, chroma) },
     uFilmA: { value: films.length ? FILMS.indexOf(films[0]) : 0 },
@@ -311,21 +312,17 @@ export function applyEffects(rig: Rig, g: Genome, kinds: EffectKind[], opts: Loo
     let clone = clones.get(base);
     if (!clone) {
       const isSkin = skinHex.has(base.color.getHexString());
-      const defines: Record<string, string> = { FX_PAINT: '1', FX_WEAR: wear.toFixed(3) };
-      if (isSkin && skin !== 'smooth') defines[`SKIN_${skin.toUpperCase()}`] = '1';
+      const defines: Record<string, string> = { FX_PAINT: '1' };
       if (isSkin) defines.FX_CAVITY = '1';
-      if (films.length) defines.FX_FILM = '1';
-      for (const e of extras) if (e !== 'glow') defines[`FX_${e.toUpperCase()}`] = '1';
+      const own = { uSkin: { value: isSkin ? SKINS.indexOf(skin) : 0 } };
       const c = base.clone();
       c.defines = { ...(c.defines ?? {}), ...defines };
       if (glassy) c.transparent = true;
       c.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, uniforms);
+        Object.assign(shader.uniforms, uniforms, own);
         shader.vertexShader = COMMON + '\n' + CAVITY_VERT + '\n' + shader.vertexShader
           .replace('#include <begin_vertex>', `#include <begin_vertex>
-            #ifdef FX_GLITCH
-            transformed.x += (fxHash(vec3(floor(transformed.y * 14.0), floor(uTime * 14.0), 0.0)) - 0.5) * 0.18 * uFxGlitch;
-            #endif`)
+            transformed.x += (fxHash(vec3(floor(transformed.y * 14.0), floor(uTime * 14.0), 0.0)) - 0.5) * 0.18 * uFxGlitch;`)
           .replace('#include <project_vertex>', VERT);
         shader.fragmentShader = COMMON + '\n' + CAVITY_FRAG + '\n' + FILM + '\n' + shader.fragmentShader
           .replace('#include <color_fragment>', PAINT)
@@ -390,11 +387,11 @@ export function applyEffects(rig: Rig, g: Genome, kinds: EffectKind[], opts: Loo
       }
       if (glowMat) { const pulse = 0.5 + 0.5 * Math.sin(t * 2.2); glowMat.opacity = 0.4 + pulse * 0.35; glowU.uGlow.value = 0.04 + pulse * 0.015; }
     },
-    dispose: () => {
+    dispose: (keep) => {
       for (const m of meshes) if (m.userData.baseMat) m.material = m.userData.baseMat as THREE.Material;
-      for (const c of clones.values()) c.dispose();
+      for (const c of clones.values()) if (!keep?.(c)) c.dispose();
       for (const s of shells) s.removeFromParent();
-      glowMat?.dispose();
+      if (glowMat && !keep?.(glowMat)) glowMat.dispose();
     },
   };
 }
