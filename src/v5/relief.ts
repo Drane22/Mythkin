@@ -51,15 +51,29 @@ const cell: Cell = { f1: 0, f2: 0, id: 0, key: 0, cx: 0, cy: 0, cz: 0 };
 function worley(x: number, y: number, z: number, s: number, jitter = 1): Cell {
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
   let f1 = 9, f2 = 9, id = 0, key = 0, cx = 0, cy = 0, cz = 0;
-  for (let k = -1; k <= 1; k++) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    const a = ix + i, b = iy + j, c = iz + k;
-    const px = a + 0.5 + (hash(a, b, c, s) - 0.5) * jitter;
-    const py = b + 0.5 + (hash(a, b, c, s + 1) - 0.5) * jitter;
-    const pz = c + 0.5 + (hash(a, b, c, s + 2) - 0.5) * jitter;
-    const dx = px - x, dy = py - y, dz = pz - z;
-    const q = dx * dx + dy * dy + dz * dz;
-    if (q < f1) { f2 = f1; f1 = q; id = hash(a, b, c, s + 3); key = ((a & 1023) << 20) | ((b & 1023) << 10) | (c & 1023); cx = px; cy = py; cz = pz; }
-    else if (q < f2) f2 = q;
+  // A cell's feature point lies within ±jitter/2 of its centre: skip cells whose box is already farther than f2
+  // (strictly-less updates below mean a skipped cell could never have changed the result).
+  const h = 0.5 * jitter;
+  const gap = (lo: number, v: number) => { const l = lo + 0.5 - h, u = lo + 0.5 + h; return v < l ? l - v : v > u ? v - u : 0; };
+  for (let k = -1; k <= 1; k++) {
+    const gz = gap(iz + k, z), gz2 = gz * gz;
+    if (gz2 >= f2) continue;
+    for (let j = -1; j <= 1; j++) {
+      const gy = gap(iy + j, y), gyz2 = gy * gy + gz2;
+      if (gyz2 >= f2) continue;
+      for (let i = -1; i <= 1; i++) {
+        const gx = gap(ix + i, x);
+        if (gx * gx + gyz2 >= f2) continue;
+        const a = ix + i, b = iy + j, c = iz + k;
+        const px = a + 0.5 + (hash(a, b, c, s) - 0.5) * jitter;
+        const py = b + 0.5 + (hash(a, b, c, s + 1) - 0.5) * jitter;
+        const pz = c + 0.5 + (hash(a, b, c, s + 2) - 0.5) * jitter;
+        const dx = px - x, dy = py - y, dz = pz - z;
+        const q = dx * dx + dy * dy + dz * dz;
+        if (q < f1) { f2 = f1; f1 = q; id = hash(a, b, c, s + 3); key = ((a & 1023) << 20) | ((b & 1023) << 10) | (c & 1023); cx = px; cy = py; cz = pz; }
+        else if (q < f2) f2 = q;
+      }
+    }
   }
   cell.f1 = Math.sqrt(f1); cell.f2 = Math.sqrt(f2); cell.id = id; cell.key = key; cell.cx = cx; cell.cy = cy; cell.cz = cz;
   return cell;
@@ -133,6 +147,24 @@ function area(s: Surf): number {
   return A;
 }
 
+const EMPTY = -2;
+
+/** Open-addressing hash of undirected edges (lo, hi) → midpoint index (-1: edge short enough, not split). */
+class EdgeTable {
+  lo: Int32Array; hi: Int32Array; val: Int32Array; mask: number;
+  constructor(edges: number) {
+    let cap = 16;
+    while (cap < edges * 2) cap <<= 1;
+    this.lo = new Int32Array(cap); this.hi = new Int32Array(cap); this.val = new Int32Array(cap).fill(EMPTY); this.mask = cap - 1;
+  }
+  /** The slot holding (lo, hi), or the empty slot where it belongs. */
+  slot(lo: number, hi: number): number {
+    let i = (Math.imul(lo, 0x9e3779b1) ^ Math.imul(hi, 0x85ebca6b)) & this.mask;
+    while (this.val[i] !== EMPTY && (this.lo[i] !== lo || this.hi[i] !== hi)) i = (i + 1) & this.mask;
+    return i;
+  }
+}
+
 /**
  * Split every edge longer than `target` until none is (or the pass limit is hit). New points sit on a curved
  * (PN-triangle style) edge, so coarse ellipsoids round out instead of staying faceted.
@@ -141,15 +173,16 @@ function subdivide(s: Surf, target: number, passes = 6): void {
   const t2 = target * target;
   for (let pass = 0; pass < passes; pass++) {
     const { pos, nrm, tri } = s;
-    const mids = new Map<number, number>();
+    const mids = new EdgeTable(tri.length);
     const mid = (a: number, b: number): number => {
       const lo = a < b ? a : b, hi = a < b ? b : a;
-      const key = lo * 4194304 + hi;
-      const hit = mids.get(key);
-      if (hit !== undefined) return hit;
+      const slot = mids.slot(lo, hi);
+      const hit = mids.val[slot];
+      if (hit !== EMPTY) return hit;
+      const set = (v: number) => { mids.lo[slot] = lo; mids.hi[slot] = hi; mids.val[slot] = v; };
       const A = a * 3, B = b * 3;
       const dx = pos[B] - pos[A], dy = pos[B + 1] - pos[A + 1], dz = pos[B + 2] - pos[A + 2];
-      if (dx * dx + dy * dy + dz * dz <= t2) { mids.set(key, -1); return -1; }
+      if (dx * dx + dy * dy + dz * dz <= t2) { set(-1); return -1; }
       const w0 = dx * nrm[A] + dy * nrm[A + 1] + dz * nrm[A + 2];
       const w1 = -(dx * nrm[B] + dy * nrm[B + 1] + dz * nrm[B + 2]);
       let cx = -(w0 * nrm[A] + w1 * nrm[B]) / 8, cy = -(w0 * nrm[A + 1] + w1 * nrm[B + 1]) / 8, cz = -(w0 * nrm[A + 2] + w1 * nrm[B + 2]) / 8;
@@ -161,7 +194,7 @@ function subdivide(s: Surf, target: number, passes = 6): void {
       const nl = Math.hypot(nx, ny, nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
       nrm.push(nx, ny, nz);
-      mids.set(key, n);
+      set(n);
       return n;
     };
     const out: number[] = [];
@@ -268,10 +301,26 @@ interface Anchor { x: number; y: number; z: number; r: number }
 function protect(anchors: Anchor[], x: number, y: number, z: number): number {
   let f = 1;
   for (const a of anchors) {
-    const d = Math.hypot(x - a.x, y - a.y, z - a.z);
-    if (d < a.r + 0.05) f = Math.min(f, smooth(a.r + 0.006, a.r + 0.05, d));
+    const dx = x - a.x, dy = y - a.y, dz = z - a.z, reach = a.r + 0.05;
+    if (dx * dx + dy * dy + dz * dz > reach * reach * 1.000001) continue;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < reach) f = Math.min(f, smooth(a.r + 0.006, reach, d));
   }
   return f;
+}
+
+/** The anchors whose protection radius reaches the box around these points (the others never affect them). */
+function nearAnchors(anchors: Anchor[], pos: number[]): Anchor[] {
+  if (!anchors.length) return anchors;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+  }
+  return anchors.filter((a) => {
+    const reach = a.r + 0.05 + 1e-6;
+    return a.x > x0 - reach && a.x < x1 + reach && a.y > y0 - reach && a.y < y1 + reach && a.z > z0 - reach && a.z < z1 + reach;
+  });
 }
 
 // ───────────────────────── skins ─────────────────────────
@@ -599,13 +648,14 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
     const fr = frame(s);
     const n = s.pos.length / 3;
     const disp = new Float64Array(n), cavA = new Float64Array(n), dyA = new Float64Array(n);
+    const near = nearAnchors(anchors, s.pos);
     if (skin === 'stone') stoneMesh(c, s, fr, disp, cavA);
     for (let i = 0; i < n; i++) {
       const x = s.pos[i * 3], y = s.pos[i * 3 + 1], z = s.pos[i * 3 + 2];
       if (skin === 'stone') { o.d = disp[i]; o.cav = cavA[i]; o.dy = 0; }
       else field(c, fr, x, y, z, s.nrm[i * 3 + 1], o);
       wearAt(c, x, y, z, o);
-      const guard = anchors.length ? protect(anchors, x, y, z) : 1;
+      const guard = near.length ? protect(near, x, y, z) : 1;
       let d = o.d * fr.amp * guard;
       // Inward pushes never cut more than a third of the way through a thin part.
       d = Math.max(d, -fr.radius * 0.35);
