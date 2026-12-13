@@ -65,3 +65,8 @@ vowel formants, with throat rasp, vibrato, breath and consonant clicks, a growl 
 reverb and a compressor. Pitch and formants follow body size; tempo and contour follow temperament;
 each monster has its own three-vowel "accent" from its seed. Cues: babble, chirp, giggle, squeak,
 chitter, growl, grunt, yawn, slurp, hop.
+
+## Revision 3 — rarity reveals (2026-12-13)
+
+- Each rarity has its own entrance, played once after the summon transition: a pixel-sprite overlay (`src/app/RarityReveal.tsx`, sprites in `src/app/revealSprites.ts`) drawn on a low-res canvas with a Bayer-dithered fade, anchored to the monster's projected head and feet (`Stage.focus()`), and a synthesized fanfare (`Voice.fanfare`). Lengths run from about 1.1 s (Common) to 3.1 s (Forbidden). Shiny adds glitter on top. Reduced motion skips the sprites; the fanfare follows the sound toggle.
+- The stage frames the monster between the headline/name plate insets (`Stage.setInsets(top, bottom)`), so the intro headline no longer overlaps the creature.

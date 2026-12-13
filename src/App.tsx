@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { readShareUrl, setShareUrl, shareUrl, type Summon } from './app/links';
 import { generateRandomName } from './app/names';
 import { loadRecent, pushRecent } from './app/recent';
+import { RarityReveal } from './app/RarityReveal';
 import { Ritual } from './app/Ritual';
 import { ShareSheet } from './app/ShareSheet';
 import { generateGenome } from './v5/genome';
 import { MYTHOS } from './v5/mythos';
 import { Stage, randomTransition, type TransitionKind } from './v5/stage';
-import { RARITIES, type Genome } from './v5/types';
+import type { Genome, Rarity } from './v5/types';
 import './app/shrine.css';
 
 type How = 'ritual' | 'transition' | 'instant';
@@ -27,6 +28,7 @@ export default function App() {
   const [intro, setIntro] = useState(true);
   const [ritual, setRitual] = useState<{ name: string; key: number } | null>(null);
   const [reveal, setReveal] = useState(0);
+  const [fx, setFx] = useState<{ key: number; rarity: Rarity; shiny: boolean } | null>(null);
   const [text, setText] = useState('');
   const [sound, setSound] = useState(false);
   const [sheet, setSheet] = useState<{ art: HTMLCanvasElement } | null>(null);
@@ -50,9 +52,12 @@ export default function App() {
       st.setGenome(g, kind);
       setGenome(g);
       setCurrent(s);
+      setFx(null);
       later(kind ? REVEAL_MS : 0, () => {
         setReveal((r) => r + 1);
-        st.voice.sting(RARITIES.indexOf(g.rarity), g.rarity === 'FORBIDDEN');
+        st.voice.fanfare(g.rarity, g.shiny);
+        // The rarity's sprite reveal plays after a summon, reroll or browse, not for the featured monster on load.
+        if (kind && !st.reduced) setFx({ key: Date.now(), rarity: g.rarity, shiny: g.shiny });
       });
     };
     if (record) { setRecent(pushRecent(s)); setShareUrl(s); }
@@ -123,17 +128,23 @@ export default function App() {
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5 && performance.now() - s.t < 600) browse(dx < 0 ? 1 : -1);
   };
 
-  // Frame the monster above the dock: tell the stage how much of it the dock (name plate and controls) covers.
+  // Frame the monster in the clear band between the UI: the intro heading (or the brand bar) above, and the
+  // dock (name plate and controls) below.
   useEffect(() => {
     const d = dock.current, h = host.current;
     if (!d || !h) return;
+    const above = () => document.querySelector('.hero') ?? document.querySelector('.top');
     const fit = () => {
-      const top = (d.querySelector('.plate') ?? d).getBoundingClientRect().top;
-      stage.current?.setBottomInset(h.getBoundingClientRect().bottom - top + 12);
+      const r = h.getBoundingClientRect();
+      const plate = (d.querySelector('.plate') ?? d).getBoundingClientRect().top;
+      const head = above()?.getBoundingClientRect().bottom ?? r.top;
+      stage.current?.setInsets(head - r.top + 8, r.bottom - plate + 12);
     };
     const ro = new ResizeObserver(fit);
     ro.observe(d);
     ro.observe(h);
+    const a = above();
+    if (a) ro.observe(a);
     fit();
     return () => ro.disconnect();
   }, [genome, intro]);
@@ -166,13 +177,14 @@ export default function App() {
   };
 
   const myth = genome ? MYTHOS[genome.mythology] : null;
-  const tier = genome ? RARITIES.indexOf(genome.rarity) : 0;
 
   return (
     <div className="shrine" data-intro={intro} data-busy={busy}>
       <div ref={host} className="shrine-stage" />
       {ritual && <Ritual key={ritual.key} name={ritual.name} />}
-      {genome && tier >= 3 && <div key={reveal} className="flash" data-rarity={genome.rarity} aria-hidden="true" />}
+      {fx && stage.current && host.current && (
+        <RarityReveal key={fx.key} rarity={fx.rarity} shiny={fx.shiny} stage={stage.current} host={host.current} onDone={() => setFx(null)} />
+      )}
 
       <header className="top">
         <button className="brand" onClick={() => { setIntro(true); input.current?.focus(); }} aria-label="Mythkin, summon a new name">

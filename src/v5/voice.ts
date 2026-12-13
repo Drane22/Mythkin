@@ -1,5 +1,5 @@
 import type { SoundCue } from './animate';
-import type { Genome, Temperament } from './types';
+import type { Genome, Rarity, Temperament } from './types';
 
 /**
  * Creature gibberish. Each sound is built from syllables: a buzzy glottal source run through three formant
@@ -74,7 +74,7 @@ export class Voice {
   private ctx: AudioContext | null = null;
   private bus: GainNode | null = null;
   private dirt: GainNode | null = null;
-  private noise: AudioBuffer | null = null;
+  private noiseBuf: AudioBuffer | null = null;
   private p: Profile | null = null;
   private busyUntil = 0;
   muted = true;
@@ -125,8 +125,8 @@ export class Voice {
     this.dirt.connect(shaper).connect(this.bus);
 
     const nl = c.sampleRate;
-    this.noise = c.createBuffer(1, nl, nl);
-    const nd = this.noise.getChannelData(0);
+    this.noiseBuf = c.createBuffer(1, nl, nl);
+    const nd = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < nl; i++) nd[i] = Math.random() * 2 - 1;
   }
 
@@ -143,27 +143,187 @@ export class Voice {
     this.busyUntil = now + end + 0.15;
   }
 
-  /** Reveal sting for rarer monsters: a bell arpeggio that grows with the tier, darker for Forbidden. */
-  sting(tier: number, forbidden = false): void {
-    if (this.muted || !this.ctx || tier < 2) return;
-    const c = this.ctx, t0 = c.currentTime + 0.02;
-    const root = forbidden ? 196 : 392;
-    const steps = forbidden ? [0, 1, 6, 7, 12, 13] : [0, 4, 7, 12, 16, 19, 24];
-    const n = Math.min(steps.length, 2 + tier);
-    for (let i = 0; i < n; i++) {
-      const at = t0 + i * (forbidden ? 0.11 : 0.075);
-      const f = root * 2 ** (steps[i] / 12);
-      for (const [mult, gain] of [[1, 0.16], [2.76, 0.05], [5.4, 0.025]] as const) {
-        const o = c.createOscillator(), g = c.createGain();
-        o.type = forbidden ? 'triangle' : 'sine';
-        o.frequency.value = f * mult;
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(gain, at + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.9 + tier * 0.1);
-        o.connect(g).connect(forbidden ? this.dirt! : this.bus!);
-        o.start(at); o.stop(at + 1.2 + tier * 0.1);
+  // ───────────────────────── reveal fanfares ─────────────────────────
+
+  /**
+   * The reveal sound, one composition per rarity, so the tier is audible before the banner is read:
+   * Common a wooden pop, Uncommon a marimba fifth on a breeze, Rare a crystal arpeggio, Epic a magic riser into a
+   * swelling chord, Legendary a brass fanfare with timpani and cymbal, Mythic a harp glissando into a choir and
+   * bells, Forbidden a reversed swell, sub drone, dissonant cluster, heartbeat and glitch. Shiny adds a glitter run.
+   */
+  fanfare(rarity: Rarity, shiny = false): void {
+    if (this.muted || !this.ctx) return;
+    const t = this.ctx.currentTime + 0.03;
+    const N = (semi: number, root = 261.63) => root * 2 ** (semi / 12);
+    switch (rarity) {
+      case 'COMMON':
+        this.boom(t, 180, 90, 0.18, 0.12);
+        this.tone(t, N(7, 392), 0.18, 'triangle', 0.08, { attack: 0.004 });
+        break;
+      case 'UNCOMMON':
+        this.noise(t, 0.6, 0.05, 'bandpass', 900, 'swell', 2600);
+        for (const [i, semi] of [0, 7].entries()) this.mallet(t + 0.06 + i * 0.13, N(semi, 392), 0.12);
+        break;
+      case 'RARE': {
+        [0, 4, 7, 12, 16].forEach((semi, i) => this.bell(t + i * 0.07, N(semi, 523.25), 0.09, 1.1));
+        for (let i = 0; i < 7; i++) this.tone(t + 0.25 + i * 0.045, N(24 + ((i * 5) % 12), 523.25), 0.05, 'sine', 0.03);
+        break;
+      }
+      case 'EPIC': {
+        this.noise(t, 0.55, 0.12, 'bandpass', 400, 'swell', 5000);
+        this.tone(t, 110, 0.55, 'sawtooth', 0.04, { glideTo: 220, filter: [300, 1400] });
+        const hit = t + 0.55;
+        this.voices(hit, [N(-12, 293.66), N(0, 293.66), N(3, 293.66), N(7, 293.66), N(10, 293.66)], 1.6, 'sawtooth', 0.05, [600, 2600, 900]);
+        [0, 3, 7, 12, 15, 19].forEach((semi, i) => this.bell(hit + 0.05 + i * 0.06, N(semi, 587.33), 0.05, 0.9));
+        break;
+      }
+      case 'LEGENDARY': {
+        // Dotted fanfare G–C–E–G, then a held major chord over a timpani roll and a cymbal.
+        const steps: [number, number, number][] = [[0, 0.16, -5], [0.2, 0.1, 0], [0.32, 0.12, 4], [0.48, 1.6, 7]];
+        for (const [at, dur, semi] of steps) this.brass(t + at, N(semi, 392), dur);
+        this.brass(t + 0.48, N(0, 392), 1.6, 0.6); this.brass(t + 0.48, N(4, 392), 1.6, 0.6);
+        for (let i = 0; i < 4; i++) this.boom(t + i * 0.12, 98, 60, 0.5, 0.12 + i * 0.03);
+        this.boom(t + 0.48, 82, 45, 1.2, 0.3);
+        this.noise(t + 0.48, 1.8, 0.07, 'highpass', 6000, 'hit');
+        break;
+      }
+      case 'MYTHIC': {
+        // Lydian harp glissando over two octaves, landing on a choir "aah" and a bell chord with a long shimmer.
+        const lyd = [0, 2, 4, 6, 7, 9, 11];
+        for (let i = 0; i < 15; i++) this.pluck(t + i * 0.035, N(lyd[i % 7] + 12 * Math.floor(i / 7), 349.23), 0.06);
+        const land = t + 0.56;
+        this.choir(land, [N(0, 174.61), N(7, 174.61), N(16, 174.61), N(23, 174.61)], 2.2);
+        [0, 7, 16, 19, 23].forEach((semi, i) => this.bell(land + i * 0.02, N(semi + 12, 349.23), 0.06, 2.4));
+        this.noise(land, 2.4, 0.045, 'highpass', 8000, 'hit');
+        break;
+      }
+      case 'FORBIDDEN': {
+        // A reversed swell that cuts off into a sub drop, a detuned tritone cluster through the growl bus,
+        // two heartbeats and a stutter of digital noise.
+        this.noise(t, 0.7, 0.16, 'lowpass', 1800, 'swell', 300);
+        const hit = t + 0.7;
+        this.boom(hit, 70, 28, 2.4, 0.5);
+        this.voices(hit, [N(-24, 155.56), N(-18, 155.56), N(-17, 155.56), N(-12, 155.56) * 1.01, N(-6, 155.56)], 2.2, 'sawtooth', 0.05, [200, 900, 160], true);
+        for (const at of [0.9, 1.12, 1.8, 2.02]) this.boom(hit + at, 60, 38, 0.22, 0.32);
+        for (let i = 0; i < 6; i++) this.noise(hit + 0.15 + i * 0.07 + (i % 2) * 0.02, 0.03, 0.09, 'bandpass', 2400 + i * 900, 'hit');
+        break;
       }
     }
+    if (shiny) for (let i = 0; i < 9; i++) this.tone(t + 0.15 + i * 0.03, N(36 + ((i * 7) % 12), 261.63), 0.07, 'sine', 0.025);
+  }
+
+  private out(dirty = false): AudioNode { return dirty ? this.dirt! : this.bus!; }
+
+  /** One oscillator with an attack/decay envelope; optional pitch glide and a low-pass sweep [from, to]. */
+  private tone(at: number, f: number, dur: number, type: OscillatorType, gain: number,
+    o: { attack?: number; glideTo?: number; filter?: [number, number]; dirty?: boolean; detune?: number } = {}): void {
+    const c = this.ctx!, osc = c.createOscillator(), g = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f, at);
+    if (o.glideTo) osc.frequency.exponentialRampToValueAtTime(o.glideTo, at + dur);
+    if (o.detune) osc.detune.value = o.detune;
+    const a = o.attack ?? 0.006;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(gain, at + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(a + 0.02, dur));
+    let node: AudioNode = osc;
+    if (o.filter) {
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass'; lp.Q.value = 2;
+      lp.frequency.setValueAtTime(o.filter[0], at);
+      lp.frequency.exponentialRampToValueAtTime(o.filter[1], at + dur * 0.6);
+      node = node.connect(lp);
+    }
+    node.connect(g).connect(this.out(o.dirty));
+    osc.start(at); osc.stop(at + dur + 0.05);
+  }
+
+  /** A detuned, filtered chord: low-pass opens from f[0] to f[1] and settles at f[2]. */
+  private voices(at: number, freqs: number[], dur: number, type: OscillatorType, gain: number, f: [number, number, number], dirty = false): void {
+    const c = this.ctx!, lp = c.createBiquadFilter(), g = c.createGain();
+    lp.type = 'lowpass'; lp.Q.value = 3;
+    lp.frequency.setValueAtTime(f[0], at);
+    lp.frequency.exponentialRampToValueAtTime(f[1], at + 0.25);
+    lp.frequency.exponentialRampToValueAtTime(f[2], at + dur);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(1, at + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    lp.connect(g).connect(this.out(dirty));
+    for (const fr of freqs) for (const det of [-9, 9]) {
+      const osc = c.createOscillator(), og = c.createGain();
+      osc.type = type; osc.frequency.value = fr; osc.detune.value = det;
+      og.gain.value = gain;
+      osc.connect(og).connect(lp);
+      osc.start(at); osc.stop(at + dur + 0.05);
+    }
+  }
+
+  /** Bell: sine partials at inharmonic ratios with a long, partial-dependent decay. */
+  private bell(at: number, f: number, gain: number, dur: number): void {
+    for (const [mult, k] of [[1, 1], [2.76, 0.35], [5.4, 0.16], [8.93, 0.08]] as const) this.tone(at, f * mult, dur / Math.sqrt(mult), 'sine', gain * k, { attack: 0.003 });
+  }
+
+  /** Marimba-like mallet: a sine with a quick fourth-partial knock. */
+  private mallet(at: number, f: number, gain: number): void {
+    this.tone(at, f, 0.5, 'sine', gain, { attack: 0.003 });
+    this.tone(at, f * 4, 0.08, 'sine', gain * 0.3, { attack: 0.002 });
+  }
+
+  /** Harp pluck: a triangle that opens bright and darkens fast. */
+  private pluck(at: number, f: number, gain: number): void {
+    this.tone(at, f, 0.9, 'triangle', gain, { attack: 0.002, filter: [f * 8, f * 2] });
+  }
+
+  /** Brass: a sawtooth whose low-pass opens on the attack like a lip buzz, with slight vibrato-free detune. */
+  private brass(at: number, f: number, dur: number, level = 1): void {
+    for (const det of [-6, 6]) this.tone(at, f, dur, 'sawtooth', 0.05 * level, { attack: 0.03, filter: [f * 1.5, f * 6], detune: det });
+  }
+
+  /** Choir "aah": sawtooth chord through the formants of the vowel a. */
+  private choir(at: number, freqs: number[], dur: number): void {
+    const c = this.ctx!, g = c.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.5, at + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    g.connect(this.bus!);
+    const bands = FORMANTS.a.map((fr, i) => {
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fr; bp.Q.value = 6;
+      const bg = c.createGain(); bg.gain.value = FORMANT_GAIN[i];
+      bp.connect(bg).connect(g);
+      return bp;
+    });
+    for (const fr of freqs) for (const det of [-12, 0, 12]) {
+      const osc = c.createOscillator(), og = c.createGain();
+      osc.type = 'sawtooth'; osc.frequency.value = fr; osc.detune.value = det;
+      og.gain.value = 0.05;
+      osc.connect(og);
+      for (const b of bands) og.connect(b);
+      osc.start(at); osc.stop(at + dur + 0.05);
+    }
+  }
+
+  /** Drum: a sine whose pitch drops from f to f2 (timpani, thumps, the sub drop). */
+  private boom(at: number, f: number, f2: number, dur: number, gain: number): void {
+    this.tone(at, f, dur, 'sine', gain, { attack: 0.003, glideTo: f2 });
+  }
+
+  /** Filtered noise: 'hit' strikes and decays, 'swell' rises and cuts off; a sweep moves the filter to `to`. */
+  private noise(at: number, dur: number, gain: number, type: BiquadFilterType, freq: number, shape: 'hit' | 'swell', to?: number): void {
+    const c = this.ctx!, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = this.noiseBuf!; src.loop = true;
+    f.type = type; f.frequency.setValueAtTime(freq, at); f.Q.value = type === 'bandpass' ? 2 : 0.7;
+    if (to) f.frequency.exponentialRampToValueAtTime(to, at + dur);
+    if (shape === 'hit') {
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(gain, at + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    } else {
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(gain, at + dur * 0.97);
+      g.gain.linearRampToValueAtTime(0, at + dur);
+    }
+    src.connect(f).connect(g).connect(this.bus!);
+    src.start(at); src.stop(at + dur + 0.02);
   }
 
   /** Turn a cue into a list of syllables in this monster's voice. */
@@ -281,7 +441,7 @@ export class Voice {
     // Breath: noise through the second formant, so whispers still sound like the vowel.
     if (breath > 0.02) {
       const n = c.createBufferSource();
-      n.buffer = this.noise;
+      n.buffer = this.noiseBuf;
       n.playbackRate.value = rnd(0.8, 1.2);
       const bp = c.createBiquadFilter();
       bp.type = 'bandpass'; bp.Q.value = 1.5;
@@ -295,7 +455,7 @@ export class Voice {
     // Consonant: a tiny filtered click in front of the vowel ("k", "t", "p").
     if (s.click) {
       const n = c.createBufferSource();
-      n.buffer = this.noise;
+      n.buffer = this.noiseBuf;
       const hp = c.createBiquadFilter();
       hp.type = 'bandpass'; hp.Q.value = 0.9;
       hp.frequency.value = rnd(1800, 4200) * p.fs;
@@ -314,7 +474,7 @@ export class Voice {
   private slurp(t0: number): void {
     const c = this.ctx!;
     const n = c.createBufferSource();
-    n.buffer = this.noise;
+    n.buffer = this.noiseBuf;
     const bp = c.createBiquadFilter();
     bp.type = 'bandpass'; bp.Q.value = 9;
     bp.frequency.setValueAtTime(500 * this.p!.fs, t0);

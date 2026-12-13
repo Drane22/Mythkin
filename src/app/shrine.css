@@ -101,12 +101,8 @@ button { font: inherit; color: inherit; }
 .ring-inner { animation: spin 950ms cubic-bezier(.4, 0, 1, 1) reverse both; }
 .ritual-name { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--px); font-size: clamp(16px, 4vmin, 26px); letter-spacing: 0.3em; color: #fff3c4; text-shadow: 0 0 10px #f2c94c, 0 2px 0 #000; animation: nameIn 950ms steps(8) both; }
 
-/* ── reveal flash for Epic and above */
-.flash { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: flash 700ms steps(7) both; mix-blend-mode: screen; }
-.flash[data-rarity='EPIC'] { background: radial-gradient(circle at 50% 45%, #c08aff 0, transparent 60%); }
-.flash[data-rarity='LEGENDARY'] { background: radial-gradient(circle at 50% 45%, #ffd76a 0, transparent 65%); }
-.flash[data-rarity='MYTHIC'] { background: conic-gradient(from 0deg at 50% 45%, #ff9ad5, #ffd76a, #9affc0, #9ad5ff, #c69aff, #ff9ad5); }
-.flash[data-rarity='FORBIDDEN'] { background: radial-gradient(circle at 50% 45%, #ff2a2a 0, #3a0000 55%, transparent 80%); mix-blend-mode: normal; }
+/* ── rarity reveal: pixel sprites drawn at the stage's own pixel size (RarityReveal.tsx) */
+.reveal-fx { position: absolute; z-index: 1; pointer-events: none; image-rendering: pixelated; }
 
 /* ── share sheet */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 12px; background: #000c; }
@@ -132,11 +128,9 @@ button { font: inherit; color: inherit; }
 @keyframes spin { from { transform: rotate(-200deg); } to { transform: rotate(160deg); } }
 @keyframes ritualScale { 0% { transform: scale(0.2); opacity: 0; } 25% { opacity: 1; } 85% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 @keyframes nameIn { 0% { opacity: 0; letter-spacing: 1em; } 30% { opacity: 1; } 85% { opacity: 1; letter-spacing: 0.3em; } 100% { opacity: 0; } }
-@keyframes flash { 0% { opacity: 0; } 15% { opacity: 0.85; } 100% { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; }
-  .flash { display: none; }
 }
 @media (max-height: 560px) {
   .hero { top: 54px; } .hero p { display: none; }
