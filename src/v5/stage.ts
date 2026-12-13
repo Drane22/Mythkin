@@ -145,7 +145,7 @@ export class Stage {
   private low = new THREE.Vector2(1, 1);
   private pixel = 3;
   /** CSS pixels at the bottom of the stage covered by UI; the monster is framed in the area above. */
-  private inset = 0;
+  private inset = { top: 0, bottom: 0 };
   private centre = new THREE.Vector3();
   /** One material per compiled effect shader, never disposed, so later monsters reuse the program instead of relinking it. */
   private pinned = new Map<string, THREE.Material>();
@@ -305,12 +305,26 @@ export class Stage {
 
   get transitioning(): boolean { return !!this.trans; }
 
-  /** Keep the monster clear of UI that overlaps the bottom of the stage (CSS pixels). */
-  setBottomInset(px: number): void {
-    const v = Math.max(0, Math.round(px));
-    if (v === this.inset) return;
-    this.inset = v;
+  /** Keep the monster clear of UI overlapping the top and bottom of the stage (CSS pixels). */
+  setInsets(top: number, bottom: number): void {
+    const t = Math.max(0, Math.round(top)), b = Math.max(0, Math.round(bottom));
+    if (t === this.inset.top && b === this.inset.bottom) return;
+    this.inset = { top: t, bottom: b };
     for (const l of [this.live, this.trans?.old]) if (l) this.frame(l);
+  }
+
+  /**
+   * Where the live monster is on screen, as fractions of the stage (0,0 top-left): its middle, the top of its
+   * head and its feet, plus its height as a fraction of the stage height. Reveal effects anchor to these.
+   */
+  focus(): { x: number; y: number; head: number; feet: number; size: number } | null {
+    const l = this.live;
+    if (!l) return null;
+    this.camera.position.copy(l.cam.pos); this.camera.quaternion.copy(l.cam.quat); this.camera.updateMatrixWorld();
+    const at = (y: number) => this.centre.set(0, y, 0).project(this.camera);
+    const mid = at(l.rig.height * 0.5), x = mid.x * 0.5 + 0.5, y = 0.5 - mid.y * 0.5;
+    const head = 0.5 - at(l.rig.height).y * 0.5, feet = 0.5 - at(0).y * 0.5;
+    return { x, y, head, feet, size: feet - head };
   }
 
   /** Review hook: pause the running transition and jump it to progress p (0..1). */
@@ -442,12 +456,17 @@ export class Stage {
   private frame(l: Live): void {
     const h = l.rig.height;
     const targetPx = this.opts.pixelTarget ?? 112;
-    // Share of the view hidden under UI: shrink the monster to fit what remains, then lift it into that space.
-    const hidden = Math.min(0.45, this.inset / Math.max(1, this.container.clientHeight));
-    const viewH = Math.max(2.3, (h * this.low.y) / targetPx, 3.3 / this.camera.aspect, (h * 1.3) / (1 - hidden));
+    // Shares of the view hidden under UI at the top and bottom: shrink the monster to fit the clear band between
+    // them, then centre it in that band.
+    const H = Math.max(1, this.container.clientHeight);
+    let top = this.inset.top / H, bottom = this.inset.bottom / H;
+    const over = top + bottom - 0.6;
+    if (over > 0) { top -= over * (top / (top + bottom)); bottom -= over * (bottom / (top + bottom)); }
+    const clear = 1 - top - bottom;
+    const viewH = Math.max(2.3, (h * this.low.y) / targetPx, 3.3 / this.camera.aspect, (h * 1.3) / clear);
     const dist = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const elev = THREE.MathUtils.degToRad(11);
-    const look = new THREE.Vector3(0, h * 0.5 + viewH * 0.06 - (viewH * hidden) / 2, 0);
+    const look = new THREE.Vector3(0, h * 0.5 + viewH * 0.06 - (viewH * (bottom - top)) / 2, 0);
     this.camera.position.set(0, look.y + Math.sin(elev) * dist, Math.cos(elev) * dist);
     this.camera.lookAt(look);
     l.cam.pos.copy(this.camera.position);
