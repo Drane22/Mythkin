@@ -325,10 +325,12 @@ function nearAnchors(anchors: Anchor[], pos: number[]): Anchor[] {
 
 // ───────────────────────── skins ─────────────────────────
 
+// Edge length (fraction of monster height) the relief re-tessellates to. The monster is ~112 render pixels tall,
+// so ~0.02 is a bit over two pixels: finer meshes cost build time (the pause on every summon) without showing.
 const TARGET: Record<SkinKind, number> = {
-  smooth: 0.026, scales: 0.012, fur: 0.015, bark: 0.012, stone: 0.013, slime: 0.014, feathers: 0.013, patched: 0.015,
+  smooth: 0.034, scales: 0.019, fur: 0.022, bark: 0.019, stone: 0.02, slime: 0.021, feathers: 0.02, patched: 0.022,
 };
-const BUDGET = 110_000;
+const BUDGET = 45_000;
 
 interface Ctx { skin: SkinKind; wear: number; seed: number; ox: number; oy: number; oz: number }
 
