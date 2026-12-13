@@ -1,235 +1,229 @@
-import { BackgroundSigils } from './components/BackgroundSigils';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { generateMonster } from './generator/generateMonster';
-import { MYTHOLOGIES } from './generator/mythology';
-import { GENERATION_VERSION } from './generator/types';
-import { MonsterCanvas, type MonsterCanvasHandle } from './monster/MonsterCanvas';
-import { SummonRitual } from './components/SummonRitual';
-import { CardModal } from './components/CardModal';
-import { WhyModal } from './components/WhyModal';
-import { Icon } from './components/Icon';
-import { SPECIES_BY_ID } from './creatures/catalog';
-import { buildShareUrl, clearShareUrl, parseShareUrl, pushShareUrl } from './share/shareUrl';
-import { loadHistory, pushHistory } from './storage/history';
-import { generateRandomName } from './data/randomNames';
-import { type CardData } from './cards/exportCard';
-import './viewport.css';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { readShareUrl, setShareUrl, shareUrl, type Summon } from './app/links';
+import { generateRandomName } from './app/names';
+import { loadRecent, pushRecent } from './app/recent';
+import { Ritual } from './app/Ritual';
+import { ShareSheet } from './app/ShareSheet';
+import { generateGenome } from './v5/genome';
+import { MYTHOS } from './v5/mythos';
+import { Stage, randomTransition, type TransitionKind } from './v5/stage';
+import { RARITIES, type Genome } from './v5/types';
+import './app/shrine.css';
 
-type Phase = 'landing' | 'summoning' | 'result';
+type How = 'ritual' | 'transition' | 'instant';
+const RITUAL_MS = 950;
+const REVEAL_MS = 650;
 
 export default function App() {
-  const [phase, setPhase] = useState<Phase>('landing');
-  const [input, setInput] = useState('');
-  const [name, setName] = useState('');
-  const [activeName, setActiveName] = useState('');
-  const [generationVersion, setGenerationVersion] = useState(GENERATION_VERSION);
-  const [summonToken, setSummonToken] = useState(0);
-  const [revealed, setRevealed] = useState(false);
-  const [history, setHistory] = useState<string[]>([]);
-  const [cardData, setCardData] = useState<CardData | null>(null);
-  const [whyOpen, setWhyOpen] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLElement>(null);
+  const stage = useRef<Stage | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const timers = useRef<number[]>([]);
+  const lastKind = useRef<TransitionKind | undefined>(undefined);
+  const [current, setCurrent] = useState<Summon | null>(null);
+  const [genome, setGenome] = useState<Genome | null>(null);
+  const [recent, setRecent] = useState<Summon[]>(() => loadRecent());
+  const [intro, setIntro] = useState(true);
+  const [ritual, setRitual] = useState<{ name: string; key: number } | null>(null);
+  const [reveal, setReveal] = useState(0);
+  const [text, setText] = useState('');
+  const [sound, setSound] = useState(false);
+  const [sheet, setSheet] = useState<{ art: HTMLCanvasElement } | null>(null);
   const [toast, setToast] = useState('');
-  const canvasRef = useRef<MonsterCanvasHandle>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const summonTimer = useRef<number>(0);
-  const revealTimer = useRef<number>(0);
-  const previewGenotype = useMemo(() => generateMonster('Minotaur'), []);
-  const toastTimer = useRef<number>(0);
-  const shellRef = useRef<HTMLDivElement>(null);
+  const busy = !!ritual;
 
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    const resize = () => {
-      // Follow the keyboard's available height, but don't shrink on pinch zoom.
-      if (!viewport || viewport.scale === 1) {
-        const height = viewport?.height ?? window.innerHeight;
-        shellRef.current?.style.setProperty('--viewport-height', `${height}px`);
-        if (shellRef.current) shellRef.current.dataset.shortViewport = String(height < 420);
-      }
+  const later = (ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); };
+  const say = useCallback((m: string) => {
+    setToast(m);
+    later(2200, () => setToast((t) => (t === m ? '' : t)));
+  }, []);
+
+  /** Show a monster. Summons play the ritual; browsing and rerolls go straight to a random transition. */
+  const present = useCallback((s: Summon, how: How, record = true) => {
+    const st = stage.current;
+    if (!st) return;
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    const g = generateGenome(s.name, s.salt);
+    const swap = (kind?: TransitionKind) => {
+      st.setGenome(g, kind);
+      setGenome(g);
+      setCurrent(s);
+      later(kind ? REVEAL_MS : 0, () => {
+        setReveal((r) => r + 1);
+        st.voice.sting(RARITIES.indexOf(g.rarity), g.rarity === 'FORBIDDEN');
+      });
     };
-    resize();
-    viewport?.addEventListener('resize', resize);
-    window.addEventListener('resize', resize);
-    return () => {
-      viewport?.removeEventListener('resize', resize);
-      window.removeEventListener('resize', resize);
-    };
-  }, []);
-
-  const genotype = useMemo(() => activeName ? generateMonster(activeName, generationVersion) : null, [activeName, generationVersion]);
-
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 2200);
-  }, []);
-
-  const summon = useCallback((raw: string, opts?: { shared?: boolean; version?: number }) => {
-    const trimmed = raw.trim();
-    if (!trimmed) { inputRef.current?.focus(); return; }
-    setName(trimmed);
-    setInput(trimmed);
-    setRevealed(false);
-    setGenerationVersion(opts?.version ?? GENERATION_VERSION);
-    setPhase('summoning');
-    setHistory(pushHistory(trimmed));
-    pushShareUrl(trimmed, opts?.version ?? GENERATION_VERSION);
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    window.clearTimeout(summonTimer.current);
-    window.clearTimeout(revealTimer.current);
-    summonTimer.current = window.setTimeout(() => {
-      setActiveName(trimmed);
-      setSummonToken((token) => token + 1);
-    }, reduced ? 100 : opts?.version === 1 ? 650 : 80);
-  }, []);
-
-  useEffect(() => {
-    setHistory(loadHistory());
-    const shared = parseShareUrl();
-    if (shared) {
-      summon(shared.name, { shared: true, version: shared.version });
+    if (record) { setRecent(pushRecent(s)); setShareUrl(s); }
+    if (how === 'ritual' && !st.reduced) {
+      setRitual({ name: s.name, key: Date.now() });
+      st.voice.play('babble');
+      later(RITUAL_MS, () => { setRitual(null); swap(nextKind()); });
+    } else {
+      setRitual(null);
+      swap(how === 'instant' ? undefined : nextKind());
     }
-  }, [showToast, summon]);
-
-  const onAssembled = useCallback(() => {
-    setPhase('result');
-    revealTimer.current = window.setTimeout(() => setRevealed(true), 120);
+    function nextKind() { const k = randomTransition(lastKind.current); lastKind.current = k; return k; }
   }, []);
 
-  useEffect(() => () => {
-    window.clearTimeout(summonTimer.current);
-    window.clearTimeout(revealTimer.current);
-    window.clearTimeout(toastTimer.current);
-  }, []);
+  // Boot: one stage for the app's lifetime. A shared link summons its monster; otherwise a featured one waits.
+  useEffect(() => {
+    const st = new Stage(host.current!);
+    stage.current = st;
+    st.start();
+    const shared = readShareUrl();
+    if (shared) { setIntro(false); present(shared, 'ritual'); }
+    else present({ name: generateRandomName(), salt: 0 }, 'instant', false);
+    return () => { timers.current.forEach(clearTimeout); st.dispose(); stage.current = null; };
+  }, [present]);
 
-  const reset = () => {
-    window.clearTimeout(summonTimer.current);
-    window.clearTimeout(revealTimer.current);
-    setPhase('landing');
-    setActiveName('');
-    setName('');
-    setInput('');
-    setRevealed(false);
-    clearShareUrl();
-    window.setTimeout(() => inputRef.current?.focus(), 50);
+  const summon = (raw: string) => {
+    const name = raw.trim();
+    if (!name) { input.current?.focus(); return; }
+    setIntro(false);
+    setText('');
+    input.current?.blur();
+    present({ name, salt: 0 }, 'ritual');
   };
 
-  const randomName = () => summon(generateRandomName(candidate => {
-    if(!genotype?.v3)return true;
-    const next = generateMonster(candidate).v3!;
-    return SPECIES_BY_ID[next.primaryId].form !== SPECIES_BY_ID[genotype.v3.primaryId].form;
-  }));
+  // Browsing walks the recent list (newest first): › goes older, ‹ goes newer.
+  const at = current ? recent.findIndex((r) => r.name.toLowerCase() === current.name.toLowerCase() && r.salt === current.salt) : -1;
+  const canOlder = at < recent.length - 1 && recent.length > 0;
+  const canNewer = at > 0;
+  const browse = useCallback((dir: 1 | -1) => {
+    if (busy || stage.current?.transitioning) return;
+    const i = at + dir;
+    if (i < 0 || i >= recent.length) return;
+    setIntro(false);
+    present(recent[i], 'transition', false);
+    setShareUrl(recent[i]);
+  }, [at, recent, busy, present]);
 
-  const buildCardData = (): CardData | null => {
-    if (!genotype) return null;
-    const monster = canvasRef.current?.capture();
-    const background = canvasRef.current?.captureBackground();
-    if (!monster || !background) { showToast('Creature not ready yet'); return null; }
-    return { genotype, displayName: name, monster, background, url: buildShareUrl(name, generationVersion) };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (sheet || t.closest('input, textarea, canvas, [role="dialog"]')) return;
+      if (e.key === 'ArrowRight') browse(1);
+      if (e.key === 'ArrowLeft') browse(-1);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [browse, sheet]);
+
+  // Swipe on the name plate (the stage itself is for spinning and poking).
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onDown = (e: React.PointerEvent) => { swipe.current = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+  const onUp = (e: React.PointerEvent) => {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5 && performance.now() - s.t < 600) browse(dx < 0 ? 1 : -1);
   };
 
-  const id = genotype?.identity;
-  const myth = genotype ? MYTHOLOGIES[genotype.mythology.primary] : null;
-  const myth2 = genotype?.mythology.secondary ? MYTHOLOGIES[genotype.mythology.secondary] : null;
-  const accentStyle = genotype ? ({ '--accent': genotype.palette.accent } as CSSProperties) : undefined;
+  // Frame the monster above the dock: tell the stage how much of it the dock (name plate and controls) covers.
+  useEffect(() => {
+    const d = dock.current, h = host.current;
+    if (!d || !h) return;
+    const fit = () => {
+      const top = (d.querySelector('.plate') ?? d).getBoundingClientRect().top;
+      stage.current?.setBottomInset(h.getBoundingClientRect().bottom - top + 12);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(d);
+    ro.observe(h);
+    fit();
+    return () => ro.disconnect();
+  }, [genome, intro]);
+
+  const toggleSound = () => {
+    const on = !sound;
+    setSound(on);
+    stage.current?.voice.enable(on);
+    if (on) stage.current?.voice.play('chirp');
+  };
+
+  // The card art is a frame of the stage, so wait for any running transition to settle first.
+  const openShare = () => {
+    const st = stage.current;
+    if (!st || !genome) return;
+    const take = (tries = 0) => {
+      if (st !== stage.current) return;
+      if (st.transitioning && tries < 60) { later(50, () => take(tries + 1)); return; }
+      setSheet({ art: st.capture() });
+    };
+    take();
+  };
+
+  const myth = genome ? MYTHOS[genome.mythology] : null;
+  const tier = genome ? RARITIES.indexOf(genome.rarity) : 0;
 
   return (
-    <div ref={shellRef} className="app-shell viewport-shell" data-phase={phase}>
-      <BackgroundSigils /><div className="cave-shapes" aria-hidden="true"><i /><i /><i /></div>
+    <div className="shrine" data-intro={intro} data-busy={busy}>
+      <div ref={host} className="shrine-stage" />
+      {ritual && <Ritual key={ritual.key} name={ritual.name} />}
+      {genome && tier >= 3 && <div key={reveal} className="flash" data-rarity={genome.rarity} aria-hidden="true" />}
 
-      <header className="site-header" inert={!!cardData || whyOpen}>
-        {phase === 'landing'
-          ? <button onClick={reset} className="brand" aria-label="Mythkin home"><span aria-hidden="true">&#9670;</span> Mythkin</button>
-          : <button onClick={reset} className="back-button"><span aria-hidden="true">&#8592;</span> Back</button>}
+      <header className="top">
+        <button className="brand" onClick={() => { setIntro(true); input.current?.focus(); }} aria-label="Mythkin, summon a new name">
+          <span aria-hidden="true">◆</span> MYTHKIN
+        </button>
+        <button className="px-icon" onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Sound on' : 'Sound off'} title="Sound">
+          {sound ? '♪' : '♪̸'}
+        </button>
       </header>
 
-      <main className="site-main" inert={!!cardData || whyOpen}>
-        {phase === 'landing' && (
-          <section className="home">
-            <div className="home-copy">
+      {intro && (
+        <section className="hero">
+          <h1>WHAT MONSTER<br />HIDES IN YOUR NAME?</h1>
+          <p>Type a name. One creature belongs to it, forever. Names never leave your device.</p>
+        </section>
+      )}
 
-            <h1>What creature<br />hides in your name?</h1>
-
-            <form className="summon-form" onSubmit={(event) => { event.preventDefault(); summon(input); }}>
-              <label htmlFor="name" className="input-label">Your name or nickname</label>
-              <div className="summon-input-shell">
-              <input
-                ref={inputRef}
-                id="name"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={64}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                className="name-input"
-                placeholder="Enter a name…"
-              />
-              <button type="submit" className="button button-primary" disabled={!input.trim()}>Summon <span><Icon name="arrow-up-right" size={17} /></span></button>
+      <footer ref={dock} className="dock">
+        {genome && !intro && (
+          <div className="plate" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
+            <button className="px-icon nav" onClick={() => browse(-1)} disabled={!canNewer || busy} aria-label="Newer monster">‹</button>
+            <div className="plate-text" aria-live="polite">
+              <div className="plate-name">{genome.name.toUpperCase()}{current?.salt ? <small> #{current.salt + 1}</small> : null}</div>
+              <div className="plate-myth">{myth?.label} MYTH</div>
+              <div key={reveal} className="banner" data-rarity={genome.rarity}>
+                {genome.rarity}{genome.shiny ? ' ✦ SHINY' : ''}
               </div>
-            </form>
-
-            <button type="button" onClick={randomName} className="text-button">Surprise me</button>
-
-            {history.length > 0 && (
-              <div className="history">
-                <div className="section-label">Recent summons</div>
-                <div className="history-list">
-                  {history.slice(0, 3).map((item) => <button key={item} onClick={() => summon(item)}>{item}</button>)}
-                </div>
-              </div>
-            )}
             </div>
-            <aside className="hero-specimen" aria-label="An example Mythkin">
-              <div className="hero-art"><MonsterCanvas genotype={previewGenotype} summonToken={0} showBackground /></div>
-            </aside>
-          </section>
+            <button className="px-icon nav" onClick={() => browse(1)} disabled={!canOlder || busy} aria-label="Older monster">›</button>
+          </div>
         )}
 
-        {phase !== 'landing' && (
-          <section className="result-grid" style={accentStyle}>
-            <div className="creature-column">
-              <div className="creature-frame">
-                {genotype
-                  ? <MonsterCanvas ref={canvasRef} genotype={genotype} summonToken={summonToken} onAssembled={onAssembled} showBackground={true} />
-                  : <div className="aspect-square w-full" />}
-                <SummonRitual key={summonToken} genotype={genotype} visible={phase === 'summoning'} />
-              </div>
-              <span className="sr-only" role="status">{phase === 'summoning' ? 'Summoning your creature' : ''}</span>
-            </div>
+        <form className="summon" onSubmit={(e) => { e.preventDefault(); summon(text); }} autoComplete="off">
+          <input
+            ref={input}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={40}
+            spellCheck={false}
+            placeholder="TYPE A NAME…"
+            aria-label="Name to summon"
+            disabled={busy}
+          />
+          <button className="px-btn hot" type="submit" disabled={busy || !text.trim()}>SUMMON</button>
+          <button className="px-icon dice" type="button" onClick={() => summon(generateRandomName())} disabled={busy} aria-label="Summon a random name" title="Random name">⚄</button>
+        </form>
 
-            <article className="monster-card" data-revealed={revealed} aria-live="polite">
-              {id && genotype && (
-                <>
-                  <h2>{id.generatedName}</h2>
-                  <div className="monster-title">{id.title}</div>
-
-                  <div className="desktop-details">
-                  <div className="card-meta">
-                    <span className="rarity-badge">&#10022; {id.rarity}</span>
-                    <span>{myth?.short}{myth2 ? ' / ' + myth2.short : ''}</span>
-                  </div>
-
-                  <div className="trait-list">
-                    {id.traits.slice(0, 2).map((trait) => <span key={trait}>{trait}</span>)}
-                  </div>
-
-                  <p className="monster-lore">{id.lore}</p>
-                  </div>
-                </>
-              )}
-            </article>
-            <div className="stage-actions" aria-label="Creature actions">
-              <button className="button button-primary" onClick={() => setCardData(buildCardData())} disabled={!revealed}>Share <span><Icon name="share" size={16} /></span></button>
-              <button className="button button-secondary" onClick={randomName} disabled={phase === 'summoning'}><Icon name="refresh" size={16} /> Another</button>
-              <button className="info-button" onClick={() => setWhyOpen(true)} disabled={!revealed} aria-label="Creature information" aria-haspopup="dialog"><span aria-hidden="true">i</span></button>
-            </div>
-          </section>
+        {genome && !intro && (
+          <div className="actions">
+            <button className="px-btn" onClick={() => current && present({ name: current.name, salt: current.salt + 1 }, 'transition')} disabled={busy}>↻ REROLL</button>
+            <button className="px-btn" onClick={openShare} disabled={busy}>⤴ SHARE</button>
+          </div>
         )}
-      </main>
+        <p className="hint">DRAG TO SPIN · TAP TO POKE{recent.length > 1 ? ' · SWIPE THE NAME TO BROWSE' : ''}</p>
+      </footer>
 
-      {toast && <div role="status" className="toast">{toast}</div>}
-      {cardData && <CardModal data={cardData} onClose={() => setCardData(null)} toast={showToast} />}
-      {whyOpen && genotype && <WhyModal genotype={genotype} onClose={() => setWhyOpen(false)} />}
+      {sheet && genome && current && (
+        <ShareSheet genome={genome} art={sheet.art} url={shareUrl(current)} onClose={() => setSheet(null)} toast={say} />
+      )}
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 node_modules/
+
+.tools/
 dist/
 .vite/
 *.log
@@ -7,3 +9,8 @@ artifacts/*
 !artifacts/surface-refinement/
 artifacts/surface-refinement/*
 !artifacts/surface-refinement/*.png
+
+# Local reference material and the pre-v5 backup (kept on disk, not shipped)
+archive/
+mythkin monsters/
+/[1-4].png

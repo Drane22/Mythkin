@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#07070f" />
+    <title>MYTHKIN v5 — prototype review</title>
+  </head>
+  <body>
+    <main class="proto">
+      <section class="stage-col">
+        <div id="stage" class="stage"></div>
+        <p id="caption" class="caption" aria-live="polite"></p>
+        <form id="summon" class="controls" autocomplete="off">
+          <input id="name" class="px-input" maxlength="40" placeholder="TYPE A NAME" aria-label="Name" />
+          <button class="px-btn" type="submit">SUMMON</button>
+          <button class="px-btn" type="button" id="reroll" title="Same name, new roll">REROLL</button>
+          <button class="px-btn" type="button" id="sound" aria-pressed="false">SOUND: OFF</button>
+        </form>
+        <section class="panel" aria-labelledby="fx-h">
+          <h2 id="fx-h" class="px-title">RARITY FILMS · SKIN · WEAR — APPLICATOR</h2>
+          <div id="fx" class="chips" role="group" aria-label="Films and extras"></div>
+          <div id="skin" class="chips" role="group" aria-label="Skin type"></div>
+          <label class="hint wear">WEAR <input id="wear" type="range" min="0" max="100" value="0" /></label>
+          <div class="chips">
+            <button class="px-btn sm" type="button" id="fx-default">TIER DEFAULT</button>
+            <button class="px-btn sm" type="button" id="fx-clear">CLEAR</button>
+          </div>
+          <p id="fx-note" class="hint"></p>
+        </section>
+        <section class="panel" aria-labelledby="tr-h">
+          <h2 id="tr-h" class="px-title">TRANSITIONS · RANDOM EACH SUMMON</h2>
+          <div id="tr" class="chips" role="radiogroup" aria-label="Transition"></div>
+          <div class="chips">
+            <button class="px-btn sm" type="button" id="tr-next">NEXT ▶</button>
+            <button class="px-btn sm" type="button" id="tr-random">RANDOM ▶</button>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="snd-h">
+          <h2 id="snd-h" class="px-title">VOICE TEST · TURNS SOUND ON</h2>
+          <div id="snd" class="chips" role="group" aria-label="Voice test"></div>
+        </section>
+        <p class="hint">Drag to spin · tap to poke · move the cursor and it watches you</p>
+        <details class="traits"><summary>Genome (review only)</summary><pre id="traits"></pre></details>
+      </section>
+      <section class="sheet-col">
+        <h1 class="px-title">PROTOTYPE · 20 SAMPLES</h1>
+        <div id="sheet" class="sheet"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/v5/review.ts"></script>
+  </body>
+</html>

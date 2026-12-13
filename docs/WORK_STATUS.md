@@ -1,19 +1,25 @@
-# Mythkin work checkpoint — 23 October 2026
+# Mythkin work status — 13 December 2026
 
-## Authorized scope
+## Current state: v5 complete
 
-Finish the mobile/desktop summon experience. No search, catalog, mixer, gallery or extra features. Improve rounded species-specific faces and material detail: fur, scales, feathers, hide, bark, bone, skin and woven clothing. Match loading animation to the page. Preserve deterministic generation, sharing and anatomy. User explicitly authorized committing and pushing the completed project to `origin` (`Drane22/Mythkin`, current branch `main`).
+The v5 pixel-3D redesign ([spec](v5-design.md)) is built and wired into the app. Every earlier generator and renderer has been removed: v1–v4, the painted cutouts and the GLB sculpt pipeline. Old v1–v4 share links open their name in v5.
 
-Goal continuation is enabled in this thread. It remains subject to platform usage limits; there is no configured quota-reset scheduler. Resume from this file if interrupted.
+- Engine: `src/v5/` (genome, anatomy, relief, effects, diorama, sky, animation, voice, stage).
+- Interface: `src/App.tsx` and `src/app/` (summon ritual, random transitions, recent-summon browsing, share sheet with trading card and QR, sound toggle).
+- Dev review page: `/prototype.html` (dev server only).
 
-## Implementation and validation
+## Verified (13 Dec 2026)
 
-- Removed the rejected browsable UI; mobile layout and simple name/Summon flow retained.
-- Rounded contour surfaces, facial anatomy, muzzle/jaw ends and cupped ears.
-- Added material-specific colour, relief and roughness fields; rooted geometry fur, body plumage and serpent belly plates.
-- Higher resolution antialiased v3 portraits; old generation algorithms remain unchanged.
-- Loading overlay and 3D motes now match the page's violet palette. Actual Chromium desktop/mobile checks and eight-species WebGL visual review pass.
-- Full regression suite, targeted material/anatomy checks, TypeScript and the final production build pass. Final Chromium screenshots include the corrected eye sockets and smooth serpent surfaces.
-- Implementation and verification are complete. Delivery is the commit containing this checkpoint on `main`; verify that commit against `origin/main` if resuming during publication.
+- `npm run typecheck`, `npm test` and `npm run build` pass.
+- `npm run review:app` in headless Chrome passes at 1440×900 and 390×844 with no console errors. It covers intro, summon, reroll, share sheet, browse and a shared link, and checks that controls fit the viewport and the stage has height.
 
-Before-render retained at `artifacts/surface-refinement/before.png`. Existing work includes uncommitted v3 generation, environments and animation; preserve it. Avoid staging root reference images or temporary review output unless needed by the application.
+## Final fixes in this pass
+
+- The stage container collapsed to 0 px in the app, so no monster showed. `Stage` no longer overrides an already positioned container.
+- On phones the summon row overflowed (about 520 px at a 390 px width). The dock column and input now shrink.
+- The camera frames the monster above the dock (`Stage.setBottomInset`), so the name plate no longer covers it.
+- Share waits for a running transition to finish, so the card art is never a half-finished transition.
+
+## Local-only material (git-ignored)
+
+`archive/pre-v5/` (old sources, tests, tools and design docs), `mythkin monsters/`, and the reference images `1.png`–`4.png`.
