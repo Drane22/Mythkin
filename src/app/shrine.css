@@ -12,7 +12,7 @@ button { font: inherit; color: inherit; }
 
 /* ── full-bleed stage */
 .shrine { position: fixed; inset: 0; overflow: hidden; }
-.shrine-stage { position: absolute; inset: 0 0 calc(var(--dock) - 40px) 0; background: #000; }
+.shrine-stage { position: absolute; inset: 0; background: #000; } /* the monster is kept clear of the UI by Stage.setInsets */
 .shrine-stage canvas:focus-visible { outline: 2px dashed var(--hot); outline-offset: -4px; }
 .shrine::after { /* soft fade from the scene into the dock */
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--dock) + 60px); pointer-events: none;
@@ -20,7 +20,6 @@ button { font: inherit; color: inherit; }
 }
 @media (min-width: 900px) and (min-height: 620px) {
   :root { --dock: 210px; }
-  .shrine-stage { inset: 0; }
   .shrine::after { height: 280px; background: linear-gradient(to bottom, transparent, #07060ab0 50%, #07060ae8); }
 }
 
@@ -134,5 +133,6 @@ button { font: inherit; color: inherit; }
 }
 @media (max-height: 560px) {
   .hero { top: 54px; } .hero p { display: none; }
+  .shrine::after { height: 30vh; }
   .hint { display: none; }
 }

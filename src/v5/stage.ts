@@ -460,7 +460,7 @@ export class Stage {
     // them, then centre it in that band.
     const H = Math.max(1, this.container.clientHeight);
     let top = this.inset.top / H, bottom = this.inset.bottom / H;
-    const over = top + bottom - 0.6;
+    const over = top + bottom - 0.75;
     if (over > 0) { top -= over * (top / (top + bottom)); bottom -= over * (bottom / (top + bottom)); }
     const clear = 1 - top - bottom;
     const viewH = Math.max(2.3, (h * this.low.y) / targetPx, 3.3 / this.camera.aspect, (h * 1.3) / clear);
