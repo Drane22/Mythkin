@@ -328,9 +328,10 @@ function nearAnchors(anchors: Anchor[], pos: number[]): Anchor[] {
 // Edge length (fraction of monster height) the relief re-tessellates to. The monster is ~112 render pixels tall,
 // so ~0.02 is a bit over two pixels: finer meshes cost build time (the pause on every summon) without showing.
 const TARGET: Record<SkinKind, number> = {
-  smooth: 0.034, scales: 0.019, fur: 0.022, bark: 0.019, stone: 0.02, slime: 0.021, feathers: 0.02, patched: 0.022,
+  smooth: 0.034, scales: 0.019, fur: 0.016, bark: 0.019, stone: 0.02, slime: 0.021, feathers: 0.02, patched: 0.022,
 };
-const BUDGET = 45_000;
+// Fur keeps a finer mesh and a larger budget: its fuzzy silhouette is where the extra detail actually shows.
+const BUDGET = 45_000, FUR_BUDGET = 75_000;
 
 interface Ctx { skin: SkinKind; wear: number; seed: number; ox: number; oy: number; oz: number }
 
@@ -636,7 +637,8 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
   const totalArea = work.reduce((A, w) => A + area(w.s), 0);
   let target = TARGET[skin];
   const est = totalArea / (0.22 * target * target);
-  if (est > BUDGET) target *= Math.sqrt(est / BUDGET);
+  const budget = skin === 'fur' ? FUR_BUDGET : BUDGET;
+  if (est > budget) target *= Math.sqrt(est / budget);
 
   const originals: { m: THREE.Mesh; geo: THREE.BufferGeometry }[] = [];
   const created: THREE.BufferGeometry[] = [];
