@@ -60,7 +60,18 @@ export async function renderCard({ genome: g, art, url }: CardInput, format: Car
 
   const P = 12, M = 36;
   const ink = inkFor(g, ctx, M, w - 2 * M);
-  pixelFrame(ctx, M, M, w - 2 * M, h - 2 * M, P, ink);
+  // A metallic bevel remains visible on the still PNG as well as in the tilt viewer.
+  const metal = ctx.createLinearGradient(0, 0, w, h);
+  const tone = RARITY_INK[g.rarity];
+  const bands = g.rarity === 'MYTHIC' || g.shiny
+    ? ['#ea87ca', '#fff4ac', '#7efaff', '#b790ff', '#fff', '#a5ffbc', '#ff8cda']
+    : [tone, '#ffffff', tone, '#342c43', tone, '#fff', tone];
+  bands.forEach((c, i) => metal.addColorStop(i / (bands.length - 1), c));
+  ctx.fillStyle = metal;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#110f1c';
+  ctx.fillRect(14, 14, w-28, h-28);
+  pixelFrame(ctx, M, M, w - 2 * M, h - 2 * M, P, metal);
   pixelFrame(ctx, M + P * 2, M + P * 2, w - 2 * M - P * 4, h - 2 * M - P * 4, P / 2, '#ffffff18');
 
   // Art window: the live pixel frame scaled by a whole number so pixels stay square.
@@ -70,7 +81,16 @@ export async function renderCard({ genome: g, art, url }: CardInput, format: Car
   const dw = art.width * k, dh = art.height * k;
   ctx.save();
   ctx.beginPath(); ctx.rect(ax, ay, aw, ah); ctx.clip();
-  ctx.drawImage(art, Math.round(ax + (aw - dw) / 2), Math.round(ay + (ah - dh) / 2 + dh * 0.04), dw, dh);
+  const center = Number(art.dataset.center ?? 0.5);
+  const offset = Math.min(0, Math.max(ah - dh, ah * 0.48 - dh * center));
+  ctx.drawImage(art, Math.round(ax + (aw - dw) / 2), Math.round(ay + offset), dw, dh);
+  const gloss = ctx.createLinearGradient(ax, ay, ax + aw, ay + ah);
+  gloss.addColorStop(0, tone + '36');
+  gloss.addColorStop(.28, '#ffffff00');
+  gloss.addColorStop(.7, '#ffffff00');
+  gloss.addColorStop(1, tone + '30');
+  ctx.fillStyle = gloss;
+  ctx.fillRect(ax, ay, aw, ah);
   ctx.restore();
   pixelFrame(ctx, ax - P / 2, ay - P / 2, aw + P, ah + P, P / 2, ink);
 
@@ -86,7 +106,7 @@ export async function renderCard({ genome: g, art, url }: CardInput, format: Car
 
   // Name, mythology, traits, QR.
   const qr = document.createElement('canvas');
-  await QRCode.toCanvas(qr, url, { margin: 1, scale: 4, color: { dark: '#07060aff', light: '#e8e2d4ff' } });
+  await QRCode.toCanvas(qr, url, { margin: 4, scale: 4, color: { dark: '#07060aff', light: '#e8e2d4ff' } });
   const qs = footer - 110;
   const qx = w - ax - qs, qy = h - M - P * 3 - qs - 18;
   ctx.drawImage(qr, qx, qy, qs, qs);
@@ -94,7 +114,7 @@ export async function renderCard({ genome: g, art, url }: CardInput, format: Car
   const tx = ax, tw = qx - tx - 32;
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#efe8da';
-  const size = fitText(ctx, g.name.toUpperCase(), tw, 84);
+  const size = fitText(ctx, g.name.toUpperCase(), tw, format === 'square' ? 56 : 78);
   ctx.fillText(g.name.toUpperCase(), tx, ay + ah + 54 + size * 0.75);
   ctx.font = `400 30px ${FONT}`;
   ctx.fillStyle = typeof ink === 'string' ? ink : '#ffd76a';

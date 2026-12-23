@@ -5,15 +5,13 @@ import { loadRecent, pushRecent } from './app/recent';
 import { RarityReveal } from './app/RarityReveal';
 import { Ritual } from './app/Ritual';
 import { ShareSheet } from './app/ShareSheet';
-import { generateGenome } from './v5/genome';
+import { generateGenome, TIER_ODDS } from './v5/genome';
 import { MYTHOS } from './v5/mythos';
-import { Stage, randomTransition, type TransitionKind } from './v5/stage';
+import { Stage } from './v5/stage';
 import type { Genome, Rarity } from './v5/types';
 import './app/shrine.css';
 
-type How = 'ritual' | 'transition' | 'instant';
-const RITUAL_MS = 950;
-const REVEAL_MS = 650;
+type How = 'ritual' | 'transition' | 'instant' | 'browse';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -21,7 +19,9 @@ export default function App() {
   const stage = useRef<Stage | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const timers = useRef<number[]>([]);
-  const lastKind = useRef<TransitionKind | undefined>(undefined);
+  const openCard = useRef(new URLSearchParams(location.search).get('card') === '1' && !!readShareUrl());
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState<Summon | null>(null);
   const [genome, setGenome] = useState<Genome | null>(null);
   const [recent, setRecent] = useState<Summon[]>(() => loadRecent());
@@ -30,10 +30,12 @@ export default function App() {
   const [reveal, setReveal] = useState(0);
   const [fx, setFx] = useState<{ key: number; rarity: Rarity; shiny: boolean } | null>(null);
   const [text, setText] = useState('');
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(() => {
+    try { return localStorage.getItem('mythkin.sound') === 'on'; } catch { return false; }
+  });
   const [sheet, setSheet] = useState<{ art: HTMLCanvasElement } | null>(null);
   const [toast, setToast] = useState('');
-  const busy = !!ritual;
+
 
   const later = (ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); };
   const say = useCallback((m: string) => {
@@ -41,36 +43,43 @@ export default function App() {
     later(2200, () => setToast((t) => (t === m ? '' : t)));
   }, []);
 
-  /** Show a monster. Summons play the ritual; browsing and rerolls go straight to a random transition. */
-  const present = useCallback((s: Summon, how: How, record = true) => {
+  const present = useCallback(async (s: Summon, how: How, record = true, direction = 1) => {
     const st = stage.current;
-    if (!st) return;
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
+    if (!st || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setFx(null);
     const g = generateGenome(s.name, s.salt);
-    const swap = (kind?: TransitionKind) => {
-      st.setGenome(g, kind);
+    const ceremonial = how === 'ritual';
+    const browsing = how === 'browse';
+    try {
+      if (how !== 'instant') {
+        if (ceremonial && !st.reduced) setRitual({ name: s.name, key: Date.now() });
+        st.voice.summon(g, !ceremonial);
+      }
+      const duration = how === 'instant' || st.reduced ? 0 : browsing ? 0.32 : ceremonial ? 0.62 : 0.48;
+      await st.present(g, duration, ceremonial && !st.reduced ? 650 : 0, direction, () => setRitual(null));
+      if (st !== stage.current) return;
       setGenome(g);
       setCurrent(s);
-      setFx(null);
-      later(kind ? REVEAL_MS : 0, () => {
-        setReveal((r) => r + 1);
+      if (record) setRecent(pushRecent(s));
+      if (record || browsing) setShareUrl(s);
+      setReveal(r => r + 1);
+      if (how !== 'instant' && !browsing) {
         st.voice.fanfare(g.rarity, g.shiny);
-        // The rarity's sprite reveal plays after a summon, reroll or browse, not for the featured monster on load.
-        if (kind && !st.reduced) setFx({ key: Date.now(), rarity: g.rarity, shiny: g.shiny });
-      });
-    };
-    if (record) { setRecent(pushRecent(s)); setShareUrl(s); }
-    if (how === 'ritual' && !st.reduced) {
-      setRitual({ name: s.name, key: Date.now() });
-      st.voice.play('babble');
-      later(RITUAL_MS, () => { setRitual(null); swap(nextKind()); });
-    } else {
-      setRitual(null);
-      swap(how === 'instant' ? undefined : nextKind());
+        if (!st.reduced) setFx({ key: Date.now(), rarity: g.rarity, shiny: g.shiny });
+      }
+    } catch (error) {
+      console.error(error);
+      if (st === stage.current) say('Could not summon. Try again.');
+    } finally {
+      if (st === stage.current) {
+        pending.current = false;
+        setBusy(false);
+        setRitual(null);
+      }
     }
-    function nextKind() { const k = randomTransition(lastKind.current); lastKind.current = k; return k; }
-  }, []);
+  }, [say]);
 
   // Boot: one stage for the app's lifetime. A shared link summons its monster; otherwise a featured one waits.
   useEffect(() => {
@@ -81,7 +90,7 @@ export default function App() {
     const shared = readShareUrl();
     if (shared) { setIntro(false); present(shared, 'ritual'); }
     else present({ name: generateRandomName(), salt: 0 }, 'instant', false);
-    return () => { timers.current.forEach(clearTimeout); st.dispose(); stage.current = null; };
+    return () => { timers.current.forEach(clearTimeout); pending.current = false; st.dispose(); stage.current = null; };
   }, [present]);
 
   const summon = (raw: string) => {
@@ -102,8 +111,7 @@ export default function App() {
     const i = at + dir;
     if (i < 0 || i >= recent.length) return;
     setIntro(false);
-    present(recent[i], 'transition', false);
-    setShareUrl(recent[i]);
+    void present(recent[i], 'browse', false, dir);
   }, [at, recent, busy, present]);
 
   useEffect(() => {
@@ -133,7 +141,7 @@ export default function App() {
   useEffect(() => {
     const d = dock.current, h = host.current;
     if (!d || !h) return;
-    const above = () => document.querySelector('.hero') ?? document.querySelector('.top');
+    const above = () => document.querySelector('.hero, .identity') ?? document.querySelector('.top');
     const fit = () => {
       const r = h.getBoundingClientRect();
       const plate = (d.querySelector('.plate') ?? d).getBoundingClientRect().top;
@@ -157,9 +165,16 @@ export default function App() {
     return () => st.start();
   }, [sheet]);
 
+  useEffect(() => {
+    if (!genome || busy || !openCard.current || !stage.current) return;
+    openCard.current = false;
+    setSheet({ art: stage.current.capture() });
+  }, [genome, busy]);
+
   const toggleSound = () => {
     const on = !sound;
     setSound(on);
+    try { localStorage.setItem('mythkin.sound', on ? 'on' : 'off'); } catch { /* private browsing */ }
     stage.current?.voice.enable(on);
     if (on) stage.current?.voice.play('chirp');
   };
@@ -179,15 +194,21 @@ export default function App() {
   const myth = genome ? MYTHOS[genome.mythology] : null;
 
   return (
-    <div className="shrine" data-intro={intro} data-busy={busy}>
+    <div className="shrine" data-intro={intro} data-busy={busy} data-charging={!!ritual}
+      onPointerDownCapture={() => { if (sound && stage.current?.voice.muted) stage.current.voice.enable(true); }}
+      onKeyDownCapture={() => { if (sound && stage.current?.voice.muted) stage.current.voice.enable(true); }}>
+
       <div ref={host} className="shrine-stage" />
+      {busy && !ritual && <div className="preparing" role="status" aria-label="Preparing monster"><i/><i/><i/></div>}
+      <div className="motes" aria-hidden="true">{Array.from({length: 28}, (_,i) =>
+        <i key={i} style={{left: (i*37%100)+'%', top: (35+i*17%49)+'%', animationDelay: -i*0.7+'s'}} />)}</div>
       {ritual && <Ritual key={ritual.key} name={ritual.name} />}
       {fx && stage.current && host.current && (
         <RarityReveal key={fx.key} rarity={fx.rarity} shiny={fx.shiny} stage={stage.current} host={host.current} onDone={() => setFx(null)} />
       )}
 
       <header className="top">
-        <button className="brand" onClick={() => { setIntro(true); input.current?.focus(); }} aria-label="Mythkin, summon a new name">
+        <button className="brand" disabled={busy} onClick={() => { setIntro(true); input.current?.focus(); }} aria-label="Mythkin, summon a new name">
           <span aria-hidden="true">◆</span> MYTHKIN
         </button>
         <button className="px-icon" onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Sound on' : 'Sound off'} title="Sound">
@@ -202,15 +223,20 @@ export default function App() {
         </section>
       )}
 
+      {genome && !intro && (
+        <section className="identity" key={reveal} aria-live="polite">
+          <div className="plate-name">{genome.name.toUpperCase()}{current?.salt ? <small> #{current.salt + 1}</small> : null}</div>
+          <div className="plate-myth">{myth?.label} MYTH</div>
+        </section>
+      )}
       <footer ref={dock} className="dock">
         {genome && !intro && (
           <div className="plate" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
             <button className="px-icon nav" onClick={() => browse(-1)} disabled={!canNewer || busy} aria-label="Newer monster">‹</button>
             <div className="plate-text" aria-live="polite">
-              <div className="plate-name">{genome.name.toUpperCase()}{current?.salt ? <small> #{current.salt + 1}</small> : null}</div>
-              <div className="plate-myth">{myth?.label} MYTH</div>
               <div key={reveal} className="banner" data-rarity={genome.rarity}>
-                {genome.rarity}{genome.shiny ? ' ✦ SHINY' : ''}
+                <strong>✦ {genome.rarity} ✦</strong>
+                <small>{TIER_ODDS[genome.rarity]}% DROP CHANCE{genome.shiny && <b> · SHINY 1/40</b>}</small>
               </div>
             </div>
             <button className="px-icon nav" onClick={() => browse(1)} disabled={!canOlder || busy} aria-label="Older monster">›</button>
@@ -226,7 +252,7 @@ export default function App() {
             spellCheck={false}
             placeholder="TYPE A NAME…"
             aria-label="Name to summon"
-            disabled={busy}
+            disabled={busy && !intro}
           />
           <button className="px-btn hot" type="submit" disabled={busy || !text.trim()}>SUMMON</button>
           <button className="px-icon dice" type="button" onClick={() => summon(generateRandomName())} disabled={busy} aria-label="Summon a random name" title="Random name">⚄</button>
@@ -238,7 +264,7 @@ export default function App() {
             <button className="px-btn" onClick={openShare} disabled={busy}>⤴ SHARE</button>
           </div>
         )}
-        <p className="hint">DRAG TO SPIN · TAP TO POKE{recent.length > 1 ? ' · SWIPE THE NAME TO BROWSE' : ''}</p>
+        <p className="hint">DRAG TO SPIN · TAP TO POKE{recent.length > 1 ? ' · SWIPE RARITY TO BROWSE' : ''}</p>
       </footer>
 
       {sheet && genome && current && (

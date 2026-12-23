@@ -28,6 +28,8 @@ const HEADS: Record<HeadShape, number[]> = {
 const CLOSED: MouthStyle[] = ['line', 'smirk', 'stitched', 'tusks'];
 
 /** One name (+ optional reroll salt) always produces the same monster. */
+export const TIER_ODDS: Record<Rarity, number> = { COMMON: 38, UNCOMMON: 26, RARE: 16, EPIC: 10, LEGENDARY: 6, MYTHIC: 3, FORBIDDEN: 1 };
+
 export function generateGenome(rawName: string, salt = 0): Genome {
   const name = normalizeName(rawName) || 'nameless';
   const seed = `v5:${name}:${salt}`;
@@ -35,7 +37,7 @@ export function generateGenome(rawName: string, salt = 0): Genome {
 
   const mythology = s('myth').pick(MYTHOLOGY_IDS);
   const myth = MYTHOS[mythology];
-  const rarity = s('rarity').weighted<Rarity>({ COMMON: 38, UNCOMMON: 26, RARE: 16, EPIC: 10, LEGENDARY: 6, MYTHIC: 3, FORBIDDEN: 1 });
+  const rarity = s('rarity').weighted<Rarity>(TIER_ODDS);
   const wild = RARITIES.indexOf(rarity);
   const shiny = s('shiny').chance(1 / 40);
 
@@ -272,8 +274,8 @@ function rollDetail(s: (d: string) => Rng, g: Base, myth: Mythos, wild: number):
   const adorn = {
     necklace: neckBusy ? (jr.chance(0.35) ? 'mala' as const : 'none' as const) : jr.weighted(fl<NecklaceStyle>({ none: 30 / fancy, beads: 16, fangs: 12, torc: 11, chain: 12, rings: 9, mala: 10 })),
     wrists: armed && g.arms.style !== 'stub' ? jr.weighted(fl<WristStyle>({ none: 40 / fancy, bands: 22, beads: 18, cuffs: 18 })) : 'none' as const,
-    ankles: ['twig', 'hoof', 'bird', 'stubby', 'pogo', 'quad', 'tripod'].includes(g.legs.style) ? jr.weighted(fl<AnkleStyle>({ none: 55, rings: 25, bells: 20 })) : 'none' as const,
-    noseRing: hasNose || g.head.snout > 0.5 ? jr.weighted(fl<NoseRing>({ none: 62, septum: 22, side: 16 })) : 'none' as const,
+    ankles: ['twig', 'hoof', 'bird', 'stubby', 'pogo', 'quad', 'tripod'].includes(g.legs.style) ? jr.weighted(fl<AnkleStyle>({ none: 44, rings: 32, bells: 24 })) : 'none' as const,
+    noseRing: hasNose || g.head.snout > 0.5 ? jr.weighted(fl<NoseRing>({ none: 50, septum: 28, side: 22 })) : 'none' as const,
     trim: jr.weighted(fl<TrimPattern>({ none: 20, stripes: 20, diamonds: 20, dots: 20, zigzag: 20 })),
     tatters: jr.range(0, 1),
     papers: jr.chance(myth.flair.includes('papers') ? 0.6 : 0.15) ? jr.int(1, 3) : 0,

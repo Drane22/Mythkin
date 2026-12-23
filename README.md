@@ -12,7 +12,7 @@ Type a name and Mythkin summons the one creature that belongs to it: a chunky, p
 
 Mythkin is a small browser toy about the old idea that a name holds power. Every name hides exactly one monster, and Mythkin is the ritual that calls it out.
 
-There is no database and no server. The name you type is turned into a seed, and that seed deterministically picks everything about the creature: its mythology, body, face, skin, costume, rarity, the little world it stands in, even the pitch of its voice. Type the same name anywhere, on any device, and the same monster appears. A share link carries only the name, so whoever opens it summons the identical creature.
+There is no database and no server. The name you type is turned into a seed, and that seed deterministically picks everything about the creature: its mythology, body, face, skin, costume, rarity, the little world it stands in, even the pitch of its voice. Type the same name anywhere, on any device, and the same monster appears. Share links carry the normalized name and reroll number. Card links also open the foil viewer.
 
 Each monster is a real 3D model built on the fly, then rendered at low resolution and scaled up as crisp pixel art, so it reads like a hand-made sprite but can turn, breathe and react. Fourteen mythologies (Greek, Norse, Egyptian, Japanese, Filipino, Celtic, Slavic and more) flavour the costumes, props and scenery, and seven rarity tiers, from Common to Forbidden, unlock rarer finishes.
 
@@ -43,11 +43,11 @@ Names never leave your device unless you choose to share a link.
   </tr>
 </table>
 
-- **Summon:** type a name → a short rune ritual → the monster appears through a random transition (dissolve, poof, ground, portal, whip, mosaic).
+- **Summon** a name to hear its melody with sound enabled. The rune circle runs while the next creature is sculpted. It enters the meadow and lands above its rarity and drop chance.
 - **Dice:** summon a random name.
 - **Reroll:** same name, new roll (#2, #3…).
-- **Browse:** swipe the name plate (or ‹ ›, or the arrow keys) through your recent summons, kept only on your device.
-- **Share:** a trading card (portrait or square) with a QR code that opens the exact monster, plus a copyable link (`?v=5&n=…&r=…`). Older v1–v4 links still open their name in v5.
+- **Browse:** swipe the rarity plate (or ‹ ›, or the arrow keys) through your recent summons, kept only on your device.
+- **Share** opens a portrait or square foil card. Move the pointer, drag on touchscreens or use the arrow keys to tilt it. Home resets the angle. The link and QR open the interactive viewer with `&card=1`. Image shares and downloads are still PNGs. Earlier links still open the creature.
 - **Play:** drag to spin, tap to poke, move the cursor and it watches you.
 
 <p align="center"><img src="docs/screenshots/card.png" width="360" alt="Trading card for Hiro, a Legendary Persian monster with stone skin and a chrome film, with a QR code that opens Hiro on the live site"></p>
@@ -70,3 +70,7 @@ Version 5 replaced every earlier generator and renderer; the design spec is [doc
 Code: `src/v5/` is the engine (genome, anatomy, relief, effects, diorama, sky, animation, voice, stage); `src/app/` and `src/App.tsx` are the interface.
 
 The designs are **Mythkin interpretations, not historical or religious authority**; mythologies are flavour labels.
+
+### Checking the summon experience
+
+With an isolated review browser and the dev server running, run `node tests/v5-switches.mjs`. Set `APP_URL` (default `http://127.0.0.1:5199/`) and `CDP_PORT` (default `9351`) to match the review session. The benchmark uses the development stage hook and reports preparation times separately from the animation. It exercises 100 switches, checks actor ownership and cache bounds, and samples geometry and shader counts. The app review also checks touch and keyboard tilt, card links, square format and reduced motion.

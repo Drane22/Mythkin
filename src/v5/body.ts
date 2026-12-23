@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { stream } from './rng';
 import { dangle, type ArmRig, type Dangle, type LegRig, type Tentacle } from './rig';
 import { at, ellipsoid, limb, mat, taperedTube, v3 } from './toon';
 import type { Rng } from './rng';
+import { mergeStatic, skip } from './detail';
+import { buildChest, buildNecklace, buildPapers, buildShoulderPad, buildSpine, buildTailTip, buildWrist, fingerDetail, footDetail, trimPattern } from './anatomy';
 import type { Genome, WingStyle } from './types';
 
 /** Torso profile: radius at height fraction t (0 bottom → 1 top). */
@@ -40,9 +43,9 @@ export function buildBody(g: Genome, r: Rng): BodyBuild {
   const charmAnchors: THREE.Object3D[] = [];
 
   const prof: THREE.Vector2[] = [];
-  for (let i = 0; i <= 24; i++) { const t = i / 24; prof.push(new THREE.Vector2(Math.max(0.001, torsoRadius(g, t)), t * bh)); }
-  torso.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 28), skin));
-  if (g.belly) {
+  for (let i = 0; i <= 32; i++) { const t = i / 32; prof.push(new THREE.Vector2(Math.max(0.001, torsoRadius(g, t)), t * bh)); }
+  torso.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 36), skin));
+  if (g.belly && g.anatomy.chest !== 'plates' && g.anatomy.chest !== 'scutes') {
     const belly = ellipsoid(torsoRadius(g, 0.42) * 0.7, bh * 0.3, 0.06, mat(P.belly));
     belly.position.set(0, bh * 0.42, torsoRadius(g, 0.42) * 0.86);
     torso.add(belly);
@@ -62,6 +65,16 @@ export function buildBody(g: Genome, r: Rng): BodyBuild {
   const tail = buildTail(g, torso, bh, dangles);
   const wings = [...buildWings(g, torso, bh), ...armBuild.wings];
   buildBodywear(g, r, torso, bh, dangles, charmAnchors);
+
+  // Sculpted anatomy and jewellery: static bits gather in one group and merge per material.
+  const R = (t: number) => torsoRadius(g, t);
+  const deco = skip(new THREE.Group());
+  torso.add(deco);
+  buildChest(g, deco, R, bh);
+  buildSpine(g, deco, R, bh);
+  buildNecklace(g, torso, deco, R, bh, r, dangles);
+  if (g.adorn.papers) buildPapers(g, torso, R, bh, ['belt', 'loincloth'].includes(g.bodywear) ? 0.22 : 0.5, dangles);
+  mergeStatic(deco);
 
   return { torso, bodyHeight: bh, arms: armBuild.arms, legs, legsGroup, tail, wings, tentacles, dangles, charmAnchors, hipY, neckTop };
 }
@@ -126,6 +139,7 @@ function buildArms(g: Genome, torso: THREE.Group, bh: number, tentacles: Tentacl
       const L = style === 'stub' ? 0.05 : Math.min(g.arms.length * 0.5, (hipHeight(g) + bh * t) * reach) * k;
       const th = g.arms.thick * k;
       shoulder.add(limb(v3(), v3(0, -L, 0), th, m));
+      if (pi === 0 && g.anatomy.shoulders !== 'none') buildShoulderPad(g, shoulder, side, th);
       const elbow = new THREE.Group();
       elbow.position.y = -L;
       shoulder.add(elbow);
@@ -135,6 +149,8 @@ function buildArms(g: Genome, torso: THREE.Group, bh: number, tentacles: Tentacl
         wrist.position.y = -L;
         elbow.add(wrist);
         buildHand(g, wrist, side, k);
+        if (g.adorn.wrists !== 'none') buildWrist(g, wrist, th * 0.9, k);
+        mergeStatic(wrist);
       }
       const rest: [number, number, number] = style === 'stub' ? [0, 0, side * 1.0] : [0.1 + pi * 0.2, 0, side * (0.55 + pi * 0.25)];
       shoulder.rotation.set(...rest);
@@ -155,6 +171,7 @@ function buildHand(g: Genome, wrist: THREE.Group, side: number, k: number): void
       const mitt = ellipsoid(th * 2, th * 2.4, th * 1.5, m, 10);
       mitt.position.y = -th * 1.6;
       wrist.add(mitt);
+      if (g.anatomy.claws) for (const x of [-0.6, 0, 0.6]) fingerDetail(g, wrist, v3(x * th * 1.4, -th * 3, th * 0.6), v3(x * th * 1.5, -th * 3.9, th * 0.9), th * 0.7);
       return;
     }
     case 'pincer': {
@@ -183,6 +200,7 @@ function buildHand(g: Genome, wrist: THREE.Group, side: number, k: number): void
     const mid = dir.clone().multiplyScalar(L * 0.55).add(v3(0, 0, L * 0.08));
     const tip = dir.clone().multiplyScalar(L).add(v3(side * 0.01, 0, L * 0.35));
     wrist.add(taperedTube([v3(), mid, tip], th * 0.55, 0.003, m, 8, 5));
+    fingerDetail(g, wrist, mid, tip, th * 0.55);
   }
 }
 
@@ -274,6 +292,8 @@ function makeLeg(g: Genome, group: THREE.Group, x: number, z: number, side: 1 | 
     const ankle = v3(0, -(L - upper * 0.8) + 0.02, -0.08);
     for (const a of [-0.5, 0, 0.5]) knee.add(taperedTube([ankle, ankle.clone().add(v3(Math.sin(a) * 0.05, -0.015, Math.cos(a) * 0.07)), ankle.clone().add(v3(Math.sin(a) * 0.09, -0.02, Math.cos(a) * 0.13))], th * 0.45, 0.004, mat(P.horn), 6, 5));
     knee.add(taperedTube([ankle, ankle.clone().add(v3(0, -0.02, -0.07))], th * 0.4, 0.004, mat(P.horn), 4, 5));
+    if (g.adorn.ankles !== 'none') footDetail(g, knee, ankle, th * 0.75, 0, false);
+    mergeStatic(knee);
     return { hip, knee, side };
   }
   const thick = g.legs.style === 'stubby' ? th * 2.2 : g.legs.style === 'hoof' ? th * 1.25 : th;
@@ -286,6 +306,7 @@ function makeLeg(g: Genome, group: THREE.Group, x: number, z: number, side: 1 | 
     const hoof = new THREE.Mesh(new THREE.CylinderGeometry(thick * 1.2, thick * 1.5, 0.06, 8), mat(P.horn));
     hoof.position.copy(shinEnd).add(v3(0, -0.01, 0));
     knee.add(hoof);
+    footDetail(g, knee, shinEnd.clone().add(v3(0, 0.03, 0)), thick * 1.15, 0, false);
   } else {
     const footLen = g.legs.style === 'stubby' ? 0.08 : g.legs.style === 'pogo' ? 0.13 : 0.1;
     const foot = ellipsoid(thick * 1.6 + 0.02, 0.028, footLen, m, 10);
@@ -296,7 +317,9 @@ function makeLeg(g: Genome, group: THREE.Group, x: number, z: number, side: 1 | 
       toe.position.copy(shinEnd).add(v3(Math.sin(a) * 0.04, -0.012, footLen * 1.25 + Math.cos(a) * 0.01));
       knee.add(toe);
     }
+    footDetail(g, knee, shinEnd, thick, footLen, g.legs.style !== 'stubby');
   }
+  mergeStatic(knee);
   return { hip, knee, side };
 }
 
@@ -336,7 +359,7 @@ function buildTail(g: Genome, torso: THREE.Group, bh: number, _dangles: Dangle[]
     case 'tuft': { const tuft = at(new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), mat(P.accent2)), 0, 0.06, 0); tuft.scale.set(0.8, 1.3, 0.8); tip.add(tuft); } break;
     case 'spade': { const s = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.14, 4), mat(P.accent)); s.position.y = 0.06; s.scale.z = 0.3; tip.add(s); break; }
     case 'leaf': { const l = ellipsoid(0.06, 0.12, 0.025, mat(P.metal)); l.position.y = 0.1; tip.add(l); break; }
-    case 'serpent': case 'thin': break;
+    case 'serpent': case 'thin': buildTailTip(g, tip, r0 * 0.3); break;
   }
   return joints;
 }
@@ -405,12 +428,15 @@ function ring(g: Genome, bh: number, t: number, tube: number, color: THREE.Mater
   return m;
 }
 
-function raggedPanel(w: number, h: number, teeth: number, material: THREE.Material): THREE.Mesh {
+/** Cloth panel with a torn hem; tatter (0…1) deepens and roughens the tears. */
+function raggedPanel(w: number, h: number, teeth: number, material: THREE.Material, tatter = 0, r?: Rng): THREE.Mesh {
   const sh = new THREE.Shape();
+  teeth += Math.round(tatter * 4);
   sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(w * 0.42, -h * 0.85);
   for (let i = teeth; i >= 0; i--) {
     const x = w * 0.42 - ((w * 0.84) * (teeth - i)) / teeth;
-    sh.lineTo(x, i % 2 ? -h : -h * 0.8);
+    const jag = r ? r.range(-0.08, 0.08) * tatter : 0;
+    sh.lineTo(x, (i % 2 ? -h : -h * (0.8 - tatter * 0.18)) + jag * h);
   }
   sh.lineTo(-w / 2, 0);
   return new THREE.Mesh(new THREE.ShapeGeometry(sh, 2), material);
@@ -422,6 +448,9 @@ function buildBodywear(g: Genome, r: Rng, torso: THREE.Group, bh: number, dangle
   const cloth2 = mat(P.accent2, { double: true });
   const metal = mat(P.metal);
   const addAnchor = (x: number, y: number, z: number) => { const a = new THREE.Object3D(); a.position.set(x, y, z); torso.add(a); anchors.push(a); };
+  const A = g.adorn;
+  const trimColor = r.pick([P.accent2, P.metal, P.paper]);
+  const tr = stream(g.seed, 'build-trim');
   switch (g.bodywear) {
     case 'belt':
     case 'loincloth': {
@@ -434,14 +463,24 @@ function buildBodywear(g: Genome, r: Rng, torso: THREE.Group, bh: number, dangle
           pivot.position.set(0, bh * t, z * R * 1.02);
           pivot.rotation.y = rot;
           torso.add(pivot);
-          const panel = raggedPanel(R * 1.1, bh * 0.42 + 0.06, 5, cloth);
+          const ph = bh * 0.42 + 0.06;
+          const panel = raggedPanel(R * 1.1, ph, 5, cloth, A.tatters, tr);
           pivot.add(panel);
+          if (A.trim !== 'none') { const tg = skip(new THREE.Group()); pivot.add(tg); trimPattern(A.trim, tg, R * 0.8, ph * 0.8, -0.01, trimColor); mergeStatic(tg); }
           dangles.push(dangle(pivot, 'spring', 40, 4, 0.8, 0.6));
         }
       } else {
         const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.02), metal);
         buckle.position.set(0, bh * t, R * 1.04);
         torso.add(buckle);
+        const inset = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.028, 0.024), mat(P.accent2));
+        inset.position.set(0, bh * t, R * 1.045);
+        torso.add(inset);
+        // Studs around the belt.
+        if (A.trim !== 'none') for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
+          torso.add(at(ellipsoid(0.012, 0.012, 0.012, metal, 6), Math.sin(a) * R * 1.06, bh * t, Math.cos(a) * R * 1.06));
+        }
       }
       addAnchor(R * 0.75, bh * t, R * 0.7);
       addAnchor(-R * 0.75, bh * t, R * 0.7);
@@ -454,6 +493,14 @@ function buildBodywear(g: Genome, r: Rng, torso: THREE.Group, bh: number, dangle
       s.rotation.set(Math.PI / 2, 0.55 * (r.chance(0.5) ? 1 : -1), 0);
       s.position.y = bh * 0.52;
       torso.add(s);
+      // Knot and hanging tails at the hip.
+      const knotA = s.rotation.y > 0 ? -1 : 1;
+      const kp = v3(knotA * R * 0.72, bh * 0.52 - 0.02, R * 0.72);
+      torso.add(at(ellipsoid(0.04, 0.035, 0.03, cloth), kp.x, kp.y, kp.z));
+      const piv = new THREE.Group(); piv.position.copy(kp); piv.rotation.y = knotA * 0.7; torso.add(piv);
+      const tail = raggedPanel(0.07, 0.16, 2, cloth, A.tatters, tr); piv.add(tail);
+      if (A.trim !== 'none') trimPattern(A.trim, piv, 0.06, 0.14, -0.01, trimColor);
+      dangles.push(dangle(piv, 'spring', 40, 4, 0.8, 0.5));
       break;
     }
     case 'collar': {
@@ -468,6 +515,12 @@ function buildBodywear(g: Genome, r: Rng, torso: THREE.Group, bh: number, dangle
       }
       const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.5 + 0.05, 0.014, 4, 32), metal);
       rim.rotation.x = Math.PI / 2; rim.position.y = bh * t - 0.085; torso.add(rim);
+      if (A.trim !== 'none') for (let i = 0; i < n; i++) {
+        const a = ((i + 0.5) / n) * Math.PI * 2;
+        const gem = ellipsoid(0.014, 0.014, 0.01, mat(i % 2 ? P.accent : P.paper), 6);
+        gem.position.set(Math.sin(a) * (R * 1.25 + 0.03), bh * t - 0.045, Math.cos(a) * (R * 1.25 + 0.03));
+        torso.add(skip(gem));
+      }
       const pendant = new THREE.Group();
       pendant.position.set(0, bh * t - 0.08, R * 1.35);
       torso.add(pendant);
@@ -486,9 +539,10 @@ function buildBodywear(g: Genome, r: Rng, torso: THREE.Group, bh: number, dangle
         const pivot = new THREE.Group();
         pivot.position.set(R * x, bh * t - 0.02, R * 0.95);
         torso.add(pivot);
-        const strip = raggedPanel(0.09, len, 3, cloth);
+        const strip = raggedPanel(0.09, len, 3, cloth, A.tatters, tr);
         strip.position.z = 0.03;
         pivot.add(strip);
+        if (A.trim !== 'none') trimPattern(A.trim === 'stripes' ? 'diamonds' : A.trim, pivot, 0.07, len * 0.8, 0, trimColor, 0.036);
         const band = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.016, 0.006), cloth2);
         band.position.set(0, -len * 0.55, 0.034);
         pivot.add(band);
@@ -513,6 +567,21 @@ function buildBodywear(g: Genome, r: Rng, torso: THREE.Group, bh: number, dangle
       cloak.position.y = bh * (top + bottom) / 2;
       torso.add(cloak);
       torso.add(ring(g, bh, top, 0.035, cloth));
+      // Clasp, plus a patterned band above the hem.
+      const cr = torsoRadius(g, top) * 1.12;
+      torso.add(at(ellipsoid(0.035, 0.035, 0.02, metal, 10), 0, bh * top - 0.02, cr));
+      if (A.trim !== 'none') {
+        const rb = Math.max(torsoRadius(g, 0.45), torsoRadius(g, 0.3)) * 1.34;
+        const yb = bh * (bottom + 0.1);
+        const tm = mat(trimColor);
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          const mk = A.trim === 'dots' ? ellipsoid(0.014, 0.014, 0.01, tm, 6) : new THREE.Mesh(new THREE.BoxGeometry(A.trim === 'stripes' ? 0.06 : 0.028, A.trim === 'stripes' ? 0.016 : 0.028, 0.01), tm);
+          mk.position.set(Math.sin(a) * rb, yb + (A.trim === 'zigzag' ? (i % 2) * 0.02 : 0), Math.cos(a) * rb);
+          mk.rotation.set(0, a, A.trim === 'diamonds' ? Math.PI / 4 : A.trim === 'zigzag' ? (i % 2 ? 0.6 : -0.6) : 0);
+          torso.add(skip(mk));
+        }
+      }
       break;
     }
   }

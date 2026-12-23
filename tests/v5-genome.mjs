@@ -40,5 +40,44 @@ assert.ok(closed / N > 0.4 && closed / N < 0.7, `about half of mouths rest close
 assert.ok(roundish / N < 0.45, `bulbous heads are a minority (${roundish})`);
 assert.ok(Object.keys(seen.arms).length >= 12, 'arm styles and counts vary');
 for (const k of ['terrain', 'sky', 'moon']) assert.ok(Object.keys(seen[k]).length >= 7, `${k} varies`);
+
+// Sculpt, anatomy and jewellery genes: each varies, nothing dominates among the monsters it can apply to.
+const detail = {};
+const tally = (k, v) => { detail[k] ??= {}; detail[k][v] = (detail[k][v] ?? 0) + 1; };
+let dressed = 0;
+for (let i = 0; i < N; i++) {
+  const g = generateGenome(`name-${i}`);
+  const F = g.face, A = g.anatomy, J = g.adorn;
+  for (const k of ['brow', 'cheeks', 'chin', 'crest']) tally(k, F[k]);
+  if (g.marks !== 'rune' && ['pair', 'cyclops', 'quad'].includes(g.eyes.layout)) tally('forehead', F.forehead);
+  if (g.head.snout <= 0.5 && g.mouth.style !== 'beak') tally('nose', F.nose);
+  if (g.eyes.style !== 'hollow' && g.eyes.style !== 'beady') tally('lids', F.lids);
+  if (g.eyes.style === 'round') tally('pupil', g.iris.pupil);
+  tally('teeth', g.dental.kind);
+  if (g.horns.style !== 'none' && g.horns.style !== 'nubs') tally('hornDeco', g.extras.hornDeco);
+  if (['pointed', 'droop', 'round'].includes(g.ears.style)) tally('earDeco', g.extras.earDeco);
+  if (g.bodywear !== 'cloak') tally('chest', A.chest);
+  tally('spine', A.spine);
+  if (['twig', 'gangly', 'stub'].includes(g.arms.style) && g.arms.count) tally('shoulders', A.shoulders);
+  if (['thin', 'serpent'].includes(g.tail.style)) tally('tailTip', A.tailTip);
+  if (g.bodywear !== 'collar' && g.bodywear !== 'scarf') tally('necklace', J.necklace);
+  if (['twig', 'gangly'].includes(g.arms.style) && g.arms.count) tally('wrists', J.wrists);
+  if (['twig', 'hoof', 'bird', 'stubby', 'pogo', 'quad', 'tripod'].includes(g.legs.style)) tally('ankles', J.ankles);
+  if (!['none', 'skull', 'slits'].includes(F.nose)) tally('noseRing', J.noseRing);
+  tally('trim', J.trim);
+  tally('papers', J.papers > 0 ? 'some' : 'none');
+  tally('claws', A.claws); tally('knuckles', A.knuckles); tally('navel', A.navel);
+  const extras = [A.chest, A.spine, A.shoulders, A.tailTip, J.necklace, J.wrists, J.ankles, J.noseRing, F.crest, F.chin, F.brow, F.cheeks].filter((v) => v !== 'none').length;
+  if (extras >= 5) dressed++;
+}
+const minKinds = { brow: 6, cheeks: 6, chin: 7, crest: 8, forehead: 6, nose: 9, lids: 5, pupil: 8, teeth: 6, hornDeco: 6, earDeco: 6, chest: 6, spine: 5, shoulders: 5, tailTip: 7, necklace: 7, wrists: 4, ankles: 3, noseRing: 3, trim: 5 };
+for (const [k, need] of Object.entries(minKinds)) {
+  const vals = detail[k], total = Object.values(vals).reduce((a, b) => a + b, 0);
+  assert.ok(Object.keys(vals).length >= need, `${k} varies (${Object.keys(vals).join(',')})`);
+  for (const [v, c] of Object.entries(vals)) assert.ok(c / total <= 0.52, `${k}=${v} dominates (${c}/${total})`);
+}
+for (const k of ['claws', 'knuckles', 'navel', 'papers']) assert.ok(Object.keys(detail[k]).length === 2, `${k} toggles`);
+assert.ok(dressed / N > 0.6, `most monsters carry plenty of detail (${dressed}/${N})`);
+console.log(JSON.stringify(detail));
 console.log(JSON.stringify({ closed, roundish, arms: seen.arms, legs: seen.legs, firsts }));
 console.log('v5 genome ok:', looks.size, 'unique part combinations of', N);

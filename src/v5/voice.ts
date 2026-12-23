@@ -72,6 +72,7 @@ export function voiceProfile(g: Genome): Profile {
 
 export class Voice {
   private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
   private bus: GainNode | null = null;
   private dirt: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
@@ -86,14 +87,28 @@ export class Voice {
   enable(on: boolean): void {
     this.muted = !on;
     if (on && !this.ctx) this.init();
+    if (this.master) this.master.gain.value = on ? 0.8 : 0;
     if (on) void this.ctx?.resume();
+  }
+
+  dispose() { void this.ctx?.close(); }
+
+  summon(g: Genome, quick: boolean) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime, seed = hash(g.seed);
+    if (!quick) this.noise(t, 0.62, 0.035, 'bandpass', 340, 'swell', 1800);
+    const scale = [0, 2, 4, 7, 9, 12, 14, 16];
+    for (let i = 0; i < (quick ? 1 : 4); i++) {
+      const note = scale[(seed >>> (i * 3)) & 7];
+      this.pluck(t + i * 0.115, (g.rarity === 'FORBIDDEN' ? 110 : 220) * 2 ** (note / 12), 0.045);
+    }
   }
 
   private init(): void {
     const c = (this.ctx = new AudioContext());
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18;
-    const master = c.createGain();
+    const master = this.master = c.createGain();
     master.gain.value = 0.8;
     comp.connect(master).connect(c.destination);
 
@@ -209,7 +224,7 @@ export class Voice {
         break;
       }
     }
-    if (shiny) for (let i = 0; i < 9; i++) this.tone(t + 0.15 + i * 0.03, N(36 + ((i * 7) % 12), 261.63), 0.07, 'sine', 0.025);
+    if (shiny) for (let i = 0; i < 9; i++) this.tone(t + 0.55 + i * 0.03, N(36 + ((i * 7) % 12), 261.63), 0.07, 'sine', 0.025);
   }
 
   private out(dirty = false): AudioNode { return dirty ? this.dirt! : this.bus!; }

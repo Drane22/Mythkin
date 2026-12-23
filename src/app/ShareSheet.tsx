@@ -1,3 +1,4 @@
+import { FoilCard } from './FoilCard';
 import { useEffect, useRef, useState } from 'react';
 import { CARD_FORMATS, renderCard, type CardFormat } from './card';
 import { canvasToBlob, copyText, downloadCanvas, shareCardFile } from './share';
@@ -8,6 +9,7 @@ interface Props { genome: Genome; art: HTMLCanvasElement; url: string; onClose: 
 
 /** Trading card preview with share, download and link (the QR is printed on the card itself). */
 export function ShareSheet({ genome, art, url, onClose, toast }: Props) {
+  const foilUrl = url + '&card=1';
   const [format, setFormat] = useState<CardFormat>('portrait');
   const [preview, setPreview] = useState('');
   const card = useRef<HTMLCanvasElement | null>(null);
@@ -17,13 +19,13 @@ export function ShareSheet({ genome, art, url, onClose, toast }: Props) {
   useEffect(() => {
     let alive = true;
     setPreview('');
-    renderCard({ genome, art, url }, format).then((c) => {
+    renderCard({ genome, art, url: foilUrl }, format).then((c) => {
       if (!alive) return;
       card.current = c;
       setPreview(c.toDataURL('image/png'));
     }).catch(() => alive && toast('The card could not be drawn'));
     return () => { alive = false; };
-  }, [genome, art, url, format, toast]);
+  }, [genome, art, foilUrl, format, toast]);
 
   const slug = `mythkin-${genome.name.replace(/\s+/g, '-')}`;
   const share = async () => {
@@ -42,7 +44,7 @@ export function ShareSheet({ genome, art, url, onClose, toast }: Props) {
           <button className="px-icon" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="sheet-card">
-          {preview ? <img src={preview} alt={`Trading card for ${genome.name}`} /> : <div className="sheet-wait">DRAWING CARD…</div>}
+          {preview ? <FoilCard genome={genome} src={preview} format={format} /> : <div className="sheet-wait">DRAWING CARD…</div>}
         </div>
         <div className="seg" role="radiogroup" aria-label="Card format">
           {CARD_FORMATS.map((f) => (
@@ -52,9 +54,9 @@ export function ShareSheet({ genome, art, url, onClose, toast }: Props) {
         <div className="sheet-actions">
           <button className="px-btn hot" disabled={!preview} onClick={share}>SHARE CARD</button>
           <button className="px-btn" disabled={!preview} onClick={() => { downloadCanvas(card.current!, `${slug}.png`); toast('Card saved'); }}>DOWNLOAD</button>
-          <button className="px-btn" onClick={async () => toast((await copyText(url)) ? 'Link copied' : 'Could not copy')}>COPY LINK</button>
+          <button className="px-btn" onClick={async () => toast((await copyText(foilUrl)) ? 'Link copied' : 'Could not copy')}>COPY LINK</button>
         </div>
-        <p className="sheet-note">The QR code on the card opens this exact monster. Names never leave your device unless you share the link.</p>
+        <p className="sheet-note">Copy the link or scan the QR to tilt the foil card. Share and download save a still PNG.</p>
       </div>
     </div>
   );

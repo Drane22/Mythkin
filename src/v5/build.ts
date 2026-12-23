@@ -37,6 +37,12 @@ export function buildMonster(g: Genome): Rig {
   root.add(shadow);
 
   root.updateMatrixWorld(true);
+  // Face protection for surface relief: eyes, mouth and nose as spheres in rig.root space (root has no parent yet).
+  const inv = root.matrixWorld.clone().invert();
+  head.userData.faceAnchors = H.faceMarks.map(({ node, r }) => {
+    const p = node.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    return { x: p.x, y: p.y, z: p.z, r };
+  });
   shadow.visible = false;
   const box = new THREE.Box3().setFromObject(root);
   shadow.visible = true;

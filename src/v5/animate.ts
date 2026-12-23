@@ -70,8 +70,9 @@ export class Life {
 
   /** Arrival bounce used when a transition swaps this monster in. */
   pop(): void {
-    this.squash.v -= 5;
-    if (!this.reduced && !this.rig.hover) this.jump(1.2);
+    const mood = this.g.temperament;
+    this.squash.v -= mood === 'grumpy' ? 7 : mood === 'lazy' ? 2 : 5;
+    if (!this.reduced && !this.rig.hover) this.jump(mood === 'playful' ? 1.65 : mood === 'lazy' ? 0.4 : 1.1);
     for (const d of this.rig.dangles) { d.vx += (Math.random() - 0.5) * 10; d.vz += (Math.random() - 0.5) * 10; }
     this.onSound(this.g.temperament === 'grumpy' ? 'grunt' : 'babble');
   }

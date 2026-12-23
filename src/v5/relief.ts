@@ -297,16 +297,23 @@ function jacobi(A: number[]): { values: number[]; vectors: number[] } {
 // ───────────────────────── face protection ─────────────────────────
 
 interface Anchor { x: number; y: number; z: number; r: number }
+/** How far past a face feature the relief takes to fade back in (proud lips above an eye would hood it). */
+const FACE_FADE = 0.075;
 
-function protect(anchors: Anchor[], x: number, y: number, z: number): number {
-  let f = 1;
+/** Relief scale near face features: 0 on them, back to 1 at FACE_FADE beyond. `hood` is the same for outward
+ *  pushes, which fade back in over twice the distance so proud ridges never overhang an eye or the mouth. */
+const prot = { f: 1, hood: 1 };
+function protect(anchors: Anchor[], x: number, y: number, z: number): typeof prot {
+  let f = 1, hood = 1;
   for (const a of anchors) {
-    const dx = x - a.x, dy = y - a.y, dz = z - a.z, reach = a.r + 0.05;
+    const dx = x - a.x, dy = y - a.y, dz = z - a.z, reach = a.r + FACE_FADE * 2;
     if (dx * dx + dy * dy + dz * dz > reach * reach * 1.000001) continue;
     const d = Math.hypot(dx, dy, dz);
-    if (d < reach) f = Math.min(f, smooth(a.r + 0.006, reach, d));
+    f = Math.min(f, smooth(a.r + 0.012, a.r + FACE_FADE, d));
+    hood = Math.min(hood, smooth(a.r + 0.012, reach, d));
   }
-  return f;
+  prot.f = f; prot.hood = hood;
+  return prot;
 }
 
 /** The anchors whose protection radius reaches the box around these points (the others never affect them). */
@@ -318,7 +325,7 @@ function nearAnchors(anchors: Anchor[], pos: number[]): Anchor[] {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
   }
   return anchors.filter((a) => {
-    const reach = a.r + 0.05 + 1e-6;
+    const reach = a.r + FACE_FADE * 2 + 1e-6;
     return a.x > x0 - reach && a.x < x1 + reach && a.y > y0 - reach && a.y < y1 + reach && a.z > z0 - reach && a.z < z1 + reach;
   });
 }
@@ -351,25 +358,25 @@ function field(c: Ctx, fr: Frame, x: number, y: number, z: number, ny: number, o
     }
     case 'scales': {
       // Overlapping rows of round scales: each scale's lower lip stands proud of the top of the one below.
-      const R = 0.042;
-      const w = worley(px / R, (py / R) * 1.15, pz / R, S, 0.55);
+      const R = 0.058;
+      const w = worley(px / R, (py / R) * 1.15, pz / R, S, 0.4);
       const vy = (py / R) * 1.15 - w.cy;
       const lip = clamp(0.5 - vy * 0.8, 0, 1);
       const edge = smooth(0, 0.16, w.f2 - w.f1);
-      const h = edge * (0.25 + 0.75 * lip);
-      d = 0.016 * h - 0.005 + (w.id - 0.5) * 0.004;
+      const h = edge * (0.2 + 0.8 * lip);
+      d = 0.024 * h - 0.008 + (w.id - 0.5) * 0.004;
       cav = h * 2 - 1;
       break;
     }
     case 'feathers': {
       // Shingled plates hanging downward: a ramp that rises to a proud lower edge, then drops to the next row.
-      const R = 0.06;
-      const w = worley(px / R, (py / R) * 0.78, pz / R, S, 0.7);
+      const R = 0.07;
+      const w = worley(px / R, (py / R) * 0.78, pz / R, S, 0.6);
       const vy = (py / R) * 0.78 - w.cy;
       const lip = clamp(0.55 - vy * 0.85, 0, 1);
       const edge = smooth(0, 0.12, w.f2 - w.f1);
       const h = edge * (0.12 + 0.88 * Math.pow(lip, 1.3));
-      d = 0.024 * h - 0.006;
+      d = 0.028 * h - 0.008;
       cav = h * 2 - 1;
       break;
     }
@@ -396,10 +403,11 @@ function field(c: Ctx, fr: Frame, x: number, y: number, z: number, ny: number, o
       const along = px * ax.x + py * ax.y + pz * ax.z;
       const k = 0.2;
       const qx = px + ax.x * along * (k - 1), qy = py + ax.y * along * (k - 1), qz = pz + ax.z * along * (k - 1);
-      const n = vnoise(qx / 0.05, qy / 0.05, qz / 0.05, S) * 0.7 + vnoise(qx / 0.025, qy / 0.025, qz / 0.025, S + 3) * 0.3;
-      const groove = 1 - smooth(0.0, 0.11, Math.abs(n - 0.5));
+      const n = vnoise(qx / 0.05, qy / 0.05, qz / 0.05, S) * 0.85 + vnoise(qx / 0.03, qy / 0.03, qz / 0.03, S + 3) * 0.15;
+      // Flat-topped ridges between V fissures; the fissures are a couple of mesh edges wide so they never alias.
+      const groove = 1 - smooth(0.03, 0.17, Math.abs(n - 0.5));
       const plate = vnoise(qx / 0.09, qy / 0.09, qz / 0.09, S + 9);
-      d = 0.012 + (plate - 0.5) * 0.01 - 0.032 * groove;
+      d = 0.008 + (plate - 0.5) * 0.008 - 0.03 * groove;
       cav = clamp(0.35 - groove * 1.4 + (plate - 0.5) * 0.5, -1, 1);
       const R = 0.16;
       const w = worley(px / R, py / R, pz / R, S + 11, 0.8);
@@ -433,7 +441,7 @@ function field(c: Ctx, fr: Frame, x: number, y: number, z: number, ny: number, o
       const down = smooth(-0.05, -0.55, ny) * smooth(0.04, 0.16, y);
       if (down > 0 && w.id > 0.3) {
         const r = w.f1 / 0.55;
-        const len = (0.03 + 0.07 * hash(w.key, 1, 2, S)) * Math.max(0, 1 - r * r);
+        const len = (0.04 + 0.08 * hash(w.key, 1, 2, S)) * Math.max(0, 1 - r * r);
         dy = -len * down;
         cav += dy * 8;
       }
@@ -532,8 +540,7 @@ function tufts(c: Ctx, s: Surf, fr: Frame, cav: number[], anchors: Anchor[], sal
     let u = hash(t, 2, 3, S), v = hash(t, 4, 5, S);
     if (u + v > 1) { u = 1 - u; v = 1 - v; }
     const base = a.clone().multiplyScalar(1 - u - v).addScaledVector(b, u).addScaledVector(cc, v);
-    const guard = protect(anchors, base.x, base.y, base.z);
-    if (guard < 0.95) continue;
+    if (protect(anchors, base.x, base.y, base.z).hood < 0.95) continue;
     if (base.y < 0.05) continue;
     const jit = new THREE.Vector3(hash(t, 6, 0, S) - 0.5, hash(t, 7, 0, S) - 0.5, hash(t, 8, 0, S) - 0.5);
     const D = nAvg.clone().addScaledVector(down, 0.95 * (1 - up)).addScaledVector(jit, 0.45).normalize();
@@ -567,6 +574,11 @@ function tufts(c: Ctx, s: Surf, fr: Frame, cav: number[], anchors: Anchor[], sal
 // ───────────────────────── apply ─────────────────────────
 
 export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): ReliefHandle {
+  const { targets, input } = collectRelief(rig, g, skin, wear);
+  return installRelief(targets, sculpt(input));
+}
+
+export function collectRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number) {
   const H = Math.max(0.4, rig.height);
   const skinHex = new Set([g.palette.skin, g.palette.skinShade, g.palette.belly].map((h) => new THREE.Color(h).getHexString()));
   const teethHex = new THREE.Color(g.palette.teeth).getHexString();
@@ -612,13 +624,15 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
       if (onHead && a) anchors.push(a); // tiny spots on the face: keep them clear
       return;
     }
-    if (!onHead || fa?.length) return;
+    if (!onHead) return;
     // Face features: eyes (fxSkip), mouth decals (polygon offset), teeth, nostrils and other small bits.
     const a = anchorOf(m);
     if (!a) return;
     const decal = !Array.isArray(m.material) && (material as THREE.Material).polygonOffset;
     const tooth = !!material.color && material.color.getHexString() === teethHex;
-    if (skipped(o) || decal || tooth || a.r < 0.05) anchors.push(a);
+    // Jewellery and other large fxSkip parts are not face features; with authored faceAnchors only decals/eyes add to them.
+    if (decal || (skipped(o) && a.r < 0.12)) anchors.push(a);
+    else if (!fa?.length && (tooth || a.r < 0.05)) anchors.push(a);
   });
 
   // Merge overlapping small anchors is unnecessary: protect() takes the minimum.
@@ -632,16 +646,21 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
   const work = targets.map((m) => {
     const M = restOf(m);
     const flip = M.determinant() < 0;
-    return { m, M, flip, s: weld(m.geometry, M, flip) };
+    return { matrix: M.elements, flip, s: weld(m.geometry, M, flip) };
   });
+  return { targets, input: { work, anchors, c } };
+}
+
+export type ReliefInput = ReturnType<typeof collectRelief>['input'];
+export function sculpt({ work, anchors, c }: ReliefInput) {
+  const { skin } = c;
   const totalArea = work.reduce((A, w) => A + area(w.s), 0);
   let target = TARGET[skin];
   const est = totalArea / (0.22 * target * target);
   const budget = skin === 'fur' ? FUR_BUDGET : BUDGET;
   if (est > budget) target *= Math.sqrt(est / budget);
 
-  const originals: { m: THREE.Mesh; geo: THREE.BufferGeometry }[] = [];
-  const created: THREE.BufferGeometry[] = [];
+  const results = [];
   const o: Out = { d: 0, cav: 0, dy: 0 };
   const inv = new THREE.Matrix4();
   const v = new THREE.Vector3();
@@ -659,8 +678,10 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
       if (skin === 'stone') { o.d = disp[i]; o.cav = cavA[i]; o.dy = 0; }
       else field(c, fr, x, y, z, s.nrm[i * 3 + 1], o);
       wearAt(c, x, y, z, o);
-      const guard = near.length ? protect(near, x, y, z) : 1;
+      const pr = near.length ? protect(near, x, y, z) : null;
+      const guard = pr ? pr.f : 1;
       let d = o.d * fr.amp * guard;
+      if (pr && d > 0) d *= pr.hood;
       // Inward pushes never cut more than a third of the way through a thin part.
       d = Math.max(d, -fr.radius * 0.35);
       disp[i] = d; cavA[i] = clamp(o.cav, -1, 1) * (0.35 + 0.65 * guard); dyA[i] = o.dy * fr.amp * guard;
@@ -674,7 +695,7 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
     if (skin === 'fur') { normals(s); tufts(c, s, fr, cav, anchors, wi); }
 
     // Back to the mesh's local space.
-    inv.copy(w.M).invert();
+    inv.fromArray(w.matrix).invert();
     const out = new Float32Array(s.pos.length);
     for (let i = 0; i < s.pos.length; i += 3) {
       v.set(s.pos[i], s.pos[i + 1], s.pos[i + 2]).applyMatrix4(inv);
@@ -685,15 +706,32 @@ export function applyRelief(rig: Rig, g: Genome, skin: SkinKind, wear: number): 
     geo.setAttribute('cavity', new THREE.BufferAttribute(new Float32Array(cav), 1));
     const idx = w.flip ? s.tri.map((_, i) => s.tri[i - (i % 3) + [0, 2, 1][i % 3]]) : s.tri;
     geo.setIndex(idx);
-    if (skin === 'stone') { const flat = geo.toNonIndexed(); geo.dispose(); geo = flat; }
+    if (skin === 'stone' || skin === 'bark') { const flat = geo.toNonIndexed(); geo.dispose(); geo = flat; }
     geo.computeVertexNormals();
-    geo.computeBoundingSphere();
-    geo.computeBoundingBox();
-    originals.push({ m: w.m, geo: w.m.geometry });
-    created.push(geo);
-    w.m.geometry = geo;
+    results.push({
+      position: geo.attributes.position.array as Float32Array,
+      cavity: geo.attributes.cavity.array as Float32Array,
+      normal: geo.attributes.normal.array as Float32Array,
+      index: geo.index?.array as Uint16Array | Uint32Array | undefined,
+    });
   }
+  return results;
+}
 
+export type ReliefData = ReturnType<typeof sculpt>;
+export function installRelief(targets: THREE.Mesh[], data: ReliefData): ReliefHandle {
+  const originals: { m: THREE.Mesh; geo: THREE.BufferGeometry }[] = [];
+  const created: THREE.BufferGeometry[] = [];
+  data.forEach(({ position, normal, cavity, index }, i) => {
+    const m = targets[i], geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    geo.setAttribute('cavity', new THREE.BufferAttribute(cavity, 1));
+    if (index) geo.setIndex(new THREE.BufferAttribute(index, 1));
+    originals.push({ m, geo: m.geometry });
+    created.push(geo);
+    m.geometry = geo;
+  });
   return {
     dispose() {
       for (const { m, geo } of originals) m.geometry = geo;

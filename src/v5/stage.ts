@@ -1,3 +1,5 @@
+import { meadow } from './meadow';
+import { Sculptor } from './sculptor';
 import * as THREE from 'three';
 import { Life } from './animate';
 import { buildAura, type AuraBuild } from './aura';
@@ -12,10 +14,10 @@ import { buildSky, type Sky } from './sky';
 import type { EffectKind, Genome } from './types';
 import { Voice } from './voice';
 
-export type TransitionKind = 'dissolve' | 'poof' | 'ground' | 'portal' | 'whip' | 'mosaic';
+export type TransitionKind = 'dissolve' | 'poof' | 'ground' | 'portal' | 'whip' | 'mosaic' | 'arrival';
 export const TRANSITIONS: TransitionKind[] = ['dissolve', 'poof', 'ground', 'portal', 'whip', 'mosaic'];
-const T_MODE: Record<TransitionKind, number> = { dissolve: 1, poof: 2, ground: 3, portal: 4, whip: 5, mosaic: 6 };
-const T_DUR: Record<TransitionKind, number> = { dissolve: 0.8, poof: 0.75, ground: 0.95, portal: 0.9, whip: 0.55, mosaic: 0.65 };
+const T_MODE: Record<TransitionKind, number> = { dissolve: 1, poof: 2, ground: 3, portal: 4, whip: 5, mosaic: 6, arrival: 7 };
+const T_DUR: Record<TransitionKind, number> = { dissolve: 0.8, poof: 0.75, ground: 0.95, portal: 0.9, whip: 0.55, mosaic: 0.65, arrival: 0.6 };
 
 const POST_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -75,6 +77,11 @@ void main() {
   vec2 pix = floor(uv * res);
   float b = bayer(gl_FragCoord.xy);
   if (tMode == 0) col = NEWc(uv);
+  else if (tMode == 7) {
+    // Preserve the actors while the landscape behind them changes.
+    float keep = texture2D(tMask, uv).r;
+    col = mix(OLDc(uv), NEWc(uv), max(keep, smoothstep(0.0, 0.78, p)));
+  }
   else if (tMode == 1) { // pixel dissolve with a bright crackle edge
     float r = length((uv - tCenter) * vec2(res.x / res.y, 1.0));
     float h = hash(floor(pix / 2.0)) * 0.55 + clamp(r * 0.6, 0.0, 0.45);
@@ -115,7 +122,7 @@ interface Live {
   cam: { pos: THREE.Vector3; quat: THREE.Quaternion; far: number };
 }
 
-interface Transition { kind: TransitionKind; t: number; dur: number; old: Live; props: THREE.Group; swapped: boolean }
+interface Transition { direction?: number; done?: () => void; snapshot?: boolean; kind: TransitionKind; t: number; dur: number; old: Live; props: THREE.Group; swapped: boolean }
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 const backOut = (x: number) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2;
@@ -195,6 +202,8 @@ export class Stage {
     this.rimLight.position.set(3.5, 2.5, -4);
     this.scene.add(this.hemi, this.keyLight, this.rimLight);
 
+    this.field = meadow(this.reduced);
+    this.scene.add(this.field.mesh);
     this.voice = new Voice(null);
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
@@ -205,13 +214,49 @@ export class Stage {
   get genome(): Genome | null { return this.live?.genome ?? null; }
   get effects(): EffectKind[] { return this.live?.fx.kinds ?? []; }
 
-  /** Swap to a new monster, optionally through one of the quick transitions. */
+  private field: ReturnType<typeof meadow>;
+  private sculptor = new Sculptor();
+  private cache = new Map<string, Live>();
+  private disposed = false;
+
+  // Keep the synchronous entry point for the standalone model inspector.
   setGenome(g: Genome, transition?: TransitionKind): void {
-    if (this.trans) this.endTransition();
-    const myth = MYTHOS[g.mythology];
-    const group = new THREE.Group();
-    const diorama = buildDiorama(myth, g.scene, stream(g.seed, 'diorama'));
-    const sky = buildSky(g.scene, myth, stream(g.seed, 'sky'));
+    const actor = this.makeRig(g);
+    const next = this.makeLive(g, actor, applyRelief(actor.rig, g, g.skin, g.wear));
+    this.activate(next, transition);
+  }
+
+  async present(g: Genome, duration: number, minimum: number, direction = 1, ready?: () => void): Promise<void> {
+    const start = performance.now();
+    let next = this.cache.get(g.seed);
+    if (next) this.cache.delete(g.seed);
+    else {
+      // Let the press and charge overlay paint before creating Three objects.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (this.disposed) return;
+      const actor = this.makeRig(g);
+      const relief = await this.sculptor.prepare(actor.rig, g);
+      if (!relief) return;
+      next = this.makeLive(g, actor, relief);
+      if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+        try { await this.renderer.compileAsync(next.group, this.camera, this.scene); }
+        catch { /* Render normally when parallel compilation is unavailable. */ }
+      }
+    }
+    const wait = minimum - (performance.now() - start);
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    if (this.disposed) { this.disposeLive(next); return; }
+    ready?.();
+    this.activate(next, duration ? 'arrival' : undefined);
+    const tr = this.trans;
+    if (!tr) return;
+    tr.direction = direction;
+    tr.dur = duration;
+    this.stepTransition(tr, 0);
+    await new Promise<void>(resolve => { tr.done = resolve; });
+  }
+
+  private makeRig(g: Genome) {
     const rig = buildMonster(g);
     const aura = buildAura(g, rig);
     rig.root.add(aura.group);
@@ -221,13 +266,25 @@ export class Stage {
       for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.noMask) return;
       if ((o as THREE.Mesh).isMesh && o !== rig.shadow) o.layers.enable(MASK_LAYER);
     });
-    const relief = applyRelief(rig, g, g.skin, g.wear);
+    return { rig, aura };
+  }
+
+  private makeLive(g: Genome, {rig, aura}: {rig: Rig; aura: AuraBuild}, relief: ReliefHandle): Live {
+    const myth = MYTHOS[g.mythology];
+    const group = new THREE.Group();
+    const diorama = buildDiorama(myth, g.scene, stream(g.seed, 'diorama'));
+    const sky = buildSky(g.scene, myth, stream(g.seed, 'sky'));
     const fx = applyEffects(rig, g, g.effects);
     group.add(sky.group, sky.screen, diorama.group, rig.root);
-    this.scene.add(group);
-    this.voice.setGenome(g);
     const life = new Life(rig, g, this.reduced, (cue) => this.voice.play(cue));
     const next: Live = { genome: g, rig, life, diorama, sky, aura, fx, relief, group, cam: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), far: 60 } };
+    return next;
+  }
+
+  private activate(next: Live, transition?: TransitionKind) {
+    if (this.trans) this.endTransition();
+    this.scene.add(next.group);
+    this.voice.setGenome(next.genome);
     this.frame(next);
     const prev = this.live;
     this.live = next;
@@ -237,7 +294,23 @@ export class Stage {
       this.scene.add(props);
       this.trans = { kind: transition, t: 0, dur: T_DUR[transition], old: prev, props, swapped: false };
       this.setupTransition(this.trans);
-    } else if (prev) this.disposeLive(prev);
+    } else if (prev) this.retire(prev);
+  }
+
+  private retire(l: Live) {
+    this.scene.remove(l.group);
+    if (this.disposed || this.opts.interactive === false || l.genome.seed === this.live?.genome.seed) {
+      this.disposeLive(l);
+      return;
+    }
+    const duplicate = this.cache.get(l.genome.seed);
+    if (duplicate) this.disposeLive(duplicate);
+    this.cache.set(l.genome.seed, l);
+    if (this.cache.size > (this.container.clientWidth < 720 ? 2 : 4)) {
+      const oldest = this.cache.values().next().value!;
+      this.cache.delete(oldest.genome.seed);
+      this.disposeLive(oldest);
+    }
   }
 
   /** Replace the monster's rarity effects (the applicator); pass the genome's own list to restore defaults. */
@@ -284,6 +357,12 @@ export class Stage {
 
   dispose(): void {
     this.stop();
+    this.disposed = true;
+    this.sculptor.dispose();
+    this.field.dispose();
+    this.voice.dispose();
+    for (const l of this.cache.values()) this.disposeLive(l);
+    this.cache.clear();
     this.resizeObs.disconnect();
     if (this.trans) this.endTransition();
     if (this.live) this.disposeLive(this.live);
@@ -298,6 +377,7 @@ export class Stage {
   capture(): HTMLCanvasElement {
     this.render();
     const c = document.createElement('canvas');
+    c.dataset.center = String(this.focus()?.y ?? 0.5);
     c.width = this.canvas.width; c.height = this.canvas.height;
     c.getContext('2d')!.drawImage(this.canvas, 0, 0);
     return c;
@@ -347,6 +427,10 @@ export class Stage {
     const g = this.live!.genome;
     (this.post.uniforms.tEdge.value as THREE.Color).set(g.fxTint);
     const h = this.live!.rig.height;
+    if (tr.kind === 'arrival') {
+      // Both actors share the incoming stage, so only one colour and mask pass runs per frame.
+      this.live!.group.add(tr.old.rig.root);
+    }
     if (tr.kind === 'poof' || tr.kind === 'ground') {
       const n = tr.kind === 'poof' ? 11 : 7;
       for (let i = 0; i < n; i++) {
@@ -376,6 +460,23 @@ export class Stage {
     const p = Math.min(1, tr.t / tr.dur);
     const oldR = tr.old.rig, newR = this.live!.rig;
     switch (tr.kind) {
+      case 'arrival': {
+        const dir = tr.direction ?? 1;
+        const h = newR.height;
+        const depart = Math.min(1, p / 0.64);
+        const enter = 1 - (1 - p) ** 3;
+        const stride = Math.max(h * 1.5, this.camera.aspect * this.live!.cam.pos.z * 0.68);
+        oldR.root.scale.setScalar(h / oldR.height * (1 - depart * 0.65));
+        oldR.root.position.x = dir * stride * depart ** 2;
+        oldR.root.rotation.y = REST_YAW + dir * depart * 2.2;
+        oldR.root.visible = depart < 1;
+        newR.root.position.x = -dir * stride * (1 - enter);
+        newR.root.rotation.y = REST_YAW - dir * (1 - enter) * 1.6;
+        const mood = this.live!.genome.temperament;
+        const lift = mood === 'playful' ? 0.19 : mood === 'lazy' ? 0.025 : 0.09;
+        newR.root.position.y = h * lift * Math.sin(Math.PI * Math.min(1, p / 0.86));
+        break;
+      }
       case 'poof':
         for (const c of tr.props.children) { c.scale.setScalar(Math.max(0.001, bump(p) * 1.25 * c.userData.size)); c.rotation.y += dt * 2; }
         break;
@@ -398,7 +499,7 @@ export class Stage {
         break;
       }
     }
-    if (!tr.swapped && p >= 0.5) { tr.swapped = true; this.live!.life.pop(); }
+    if (!tr.swapped && p >= (tr.kind === 'arrival' ? 0.86 : 0.5)) { tr.swapped = true; if (tr.dur > 0.4) this.live!.life.pop(); }
     this.post.uniforms.tP.value = p;
     if (p >= 1) this.endTransition();
   }
@@ -408,10 +509,17 @@ export class Stage {
     if (!tr) return;
     this.trans = null;
     this.hold = false;
-    this.disposeLive(tr.old);
+    const root = tr.old.rig.root;
+    tr.old.group.add(root);
+    root.visible = true;
+    root.position.set(0, 0, 0);
+    root.rotation.set(0, REST_YAW, 0);
+    root.scale.setScalar(1);
+    this.retire(tr.old);
+    tr.done?.();
     this.scene.remove(tr.props);
     tr.props.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); });
-    if (this.live) { this.live.rig.root.position.y = 0; this.live.rig.root.scale.setScalar(1); }
+    if (this.live) { this.live.rig.root.position.set(0, 0, 0); this.live.rig.root.scale.setScalar(1); }
     this.post.uniforms.tMode.value = 0;
   }
 
@@ -427,7 +535,13 @@ export class Stage {
     l.fx.dispose(this.pin);
     l.relief.dispose();
     this.scene.remove(l.group);
-    l.group.traverse((n) => { const m = n as THREE.Mesh; if (m.geometry && !n.userData.fxShell) m.geometry.dispose(); });
+    l.group.traverse(n => {
+      const mesh = n as THREE.Mesh;
+      if (mesh.geometry && !n.userData.fxShell) mesh.geometry.dispose();
+      if (n instanceof THREE.InstancedMesh) n.dispose();
+      if (mesh.material instanceof THREE.ShaderMaterial || mesh.material instanceof THREE.PointsMaterial)
+        mesh.material.dispose();
+    });
   }
 
   // ───────────────────────── loop & rendering ─────────────────────────
@@ -487,6 +601,7 @@ export class Stage {
     this.camera.updateMatrixWorld();
     this.rimLight.color.set(l.aura.rimColor ?? l.sky.moonLight);
     this.rimLight.intensity = l.aura.rimColor ? 2.2 : 1.5;
+    this.field.set(MYTHOS[l.genome.mythology], this.time);
     this.keyLight.color.set(l.sky.keyLight);
     this.hemi.color.set(l.sky.hemiSky);
     this.hemi.intensity = 1.15 + l.sky.flash() * 2.5;
@@ -501,6 +616,7 @@ export class Stage {
     this.canvas.style.width = `${lw * this.pixel}px`;
     this.canvas.style.height = `${lh * this.pixel}px`;
     this.rt.setSize(lw, lh);
+    if (this.trans) this.trans.snapshot = false;
     this.rtPrev.setSize(lw, lh);
     this.rtMask.setSize(lw, lh);
     this.rtPrevMask.setSize(lw, lh);
@@ -515,7 +631,10 @@ export class Stage {
     const U = this.post.uniforms;
     if (this.trans && this.live) {
       this.useLive(this.trans.old);
-      this.renderPass(this.rtPrev, this.rtPrevMask);
+      if (!this.trans.snapshot) {
+        this.renderPass(this.rtPrev, this.rtPrevMask);
+        this.trans.snapshot = this.trans.kind === 'arrival';
+      }
       U.cFarPrev.value = this.camera.far;
       (U.hazePrev.value as THREE.Color).set(MYTHOS[this.trans.old.genome.mythology].sky.bottom);
       U.tMode.value = T_MODE[this.trans.kind];

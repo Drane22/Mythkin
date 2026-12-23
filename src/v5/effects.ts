@@ -51,16 +51,15 @@ float fxNoise(vec3 p) {
   return mix(mix(mix(fxHash(i), fxHash(i + vec3(1,0,0)), f.x), mix(fxHash(i + vec3(0,1,0)), fxHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(fxHash(i + vec3(0,0,1)), fxHash(i + vec3(1,0,1)), f.x), mix(fxHash(i + vec3(0,1,1)), fxHash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
-// Cellular noise: x = distance to nearest point, y = second nearest, z = id of the nearest cell.
-vec3 fxCells(vec3 p) {
-  vec3 gi = floor(p), gf = p - gi; float f1 = 9.0, f2 = 9.0, id = 0.0;
-  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec3 o = vec3(float(x), float(y), float(z)), c = gi + o;
-    vec3 d = o - gf + vec3(fxHash(c), fxHash(c + 17.3), fxHash(c + 41.7));
-    float q = dot(d, d);
-    if (q < f1) { f2 = f1; f1 = q; id = fxHash(c + 3.7); } else if (q < f2) f2 = q;
-  }
-  return vec3(sqrt(f1), sqrt(f2), id);
+// Distances to the square and diagonal faces of a warped body-centred cubic
+// lattice. Analytic seams avoid a 27-neighbour search for each of two films.
+vec2 fxCracks(vec3 p) {
+  p += 0.18 * sin(p.yzx * 2.3 + cos(p.zxy * 3.1));
+  vec3 a = fract(p + 0.5) - 0.5, b = fract(p) - 0.5;
+  vec3 d = dot(a,a) < dot(b,b) ? a : b;
+  vec3 q = abs(d);
+  float edge = min(0.5 - max(q.x, max(q.y, q.z)), (0.75 - q.x - q.y - q.z) * 0.57735);
+  return vec2(edge, fxHash(floor((p - d) * 2.0 + 0.5)));
 }`;
 
 const VERT = /* glsl */ `
@@ -188,10 +187,10 @@ void fxFilm(float style, vec3 n, vec3 view, float fres, float lit, float turn, o
     sheen = mix(base, fxBow((fract(s) - 0.16) / 0.68), max(uTier.y, 0.6)) * band * 0.85 + vec3(0.26) * glare;
     shade = vec3(1.0 - 0.3 * band);
   } else if (style < 5.5) {     // crackle: hot-coal seams between cooled plates
-    vec3 c = fxCells(p * 5.6);
-    float seam = 1.0 - smoothstep(0.0, 0.12, c.y - c.x);
-    float pulse = 0.35 + 0.65 * pow(0.5 + 0.5 * cos(6.2831 * (c.z + turn * 0.55) + uTime * 1.3), 3.0);
-    sheen = fxTintAt(c.z * 2.3 + turn * 0.8, vec3(1.0, 0.45, 0.14)) * seam * pulse * 3.4;
+    vec2 crack = fxCracks(p * 4.6);
+    float seam = 1.0 - smoothstep(0.0, 0.064, crack.x);
+    float pulse = 0.35 + 0.65 * pow(0.5 + 0.5 * cos(6.2831 * (crack.y + turn * 0.55) + uTime * 1.3), 3.0);
+    sheen = fxTintAt(crack.y * 2.3 + turn * 0.8, vec3(1.0, 0.45, 0.14)) * seam * pulse * 3.4;
     shade = vec3(1.0 - 0.45 * (1.0 - seam));
   } else if (style < 6.5) {     // oil: thin-film rainbow rippling with the viewing angle
     float t = fract(fres * 1.6 + turn * 0.8 + fxNoise(p * 3.0) * 0.4);
@@ -236,8 +235,9 @@ const FILM_APPLY = /* glsl */ `
   vec3 fxN = normalize(vFxNormal);
   float fxFres = 1.0 - clamp(abs(dot(fxN, normalize(-vFxView))), 0.0, 1.0);
 if (uSkin == 5.0) {
-  outgoingLight += pow(max(dot(reflect(normalize(vFxView), fxN), normalize(vec3(-0.3, 0.8, 0.5))), 0.0), 14.0) * 0.9
-                 + step(0.97, fxHash(floor(vFxPos * 40.0))) * 0.35 + pow(fxFres, 3.0) * 0.25;
+  // Gloss follows the sculpted blobs and drips (no random sparkle pixels: they read as noise at pixel scale).
+  outgoingLight += step(0.55, pow(max(dot(reflect(normalize(vFxView), fxN), normalize(vec3(-0.3, 0.8, 0.5))), 0.0), 14.0)) * 0.55
+                 + pow(fxFres, 3.0) * 0.25;
 }
 if (uShadow > 0.0) {
   outgoingLight = outgoingLight * 0.1 + uFxTint * pow(fxFres, 2.2) * 1.5;
@@ -313,7 +313,9 @@ export function applyEffects(rig: Rig, g: Genome, kinds: EffectKind[], opts: Loo
     if (!clone) {
       const isSkin = skinHex.has(base.color.getHexString());
       const defines: Record<string, string> = { FX_PAINT: '1' };
-      if (isSkin) defines.FX_CAVITY = '1';
+      // One program for clothes and skin, including double-sided pieces.
+      // Unsculpted meshes read the neutral generic vertex attribute (zero).
+      defines.FX_CAVITY = '1';
       const own = { uSkin: { value: isSkin ? SKINS.indexOf(skin) : 0 } };
       const c = base.clone();
       c.defines = { ...(c.defines ?? {}), ...defines };
