@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 
 const dir = mkdtempSync(join(tmpdir(), 'v5-links-'));
 const out = join(dir, 'links.mjs');
-await build({ stdin: { contents: "export * from './src/app/links.ts'; export * from './src/app/recent.ts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
+await build({ stdin: { contents: "export * from './src/app/links.ts'; export * from './src/app/recent.ts'; export * from './src/app/album.ts'; export * from './src/app/lore.ts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
 
 const store = new Map();
 let href = 'https://example.test/mythkin/?debug=1#x';
@@ -17,7 +17,7 @@ globalThis.window = {
   history: { replaceState: (_s, _t, url) => { href = url; } },
 };
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-const { shareUrl, readShareUrl, setShareUrl, loadRecent, pushRecent } = await import(pathToFileURL(out).href);
+const { shareUrl, readShareUrl, setShareUrl, loadRecent, pushRecent, dayKey, pack, idOf, collect, saveAlbum, loadAlbum, lore } = await import(pathToFileURL(out).href);
 rmSync(dir, { recursive: true, force: true });
 
 // Links carry the normalised name and salt only, and read back exactly.
@@ -51,3 +51,34 @@ assert.equal(loadRecent().length, 30);
 store.set('mythkin:v5:recent', '{broken');
 assert.deepEqual(loadRecent(), []);
 console.log('v5 links ok');
+
+const today = dayKey(new Date(2026,11,24,23,59));
+assert.equal(today, '2026-12-24');
+assert.notEqual(today, dayKey(new Date(2026,11,25,0,0)));
+assert.deepEqual(pack(today), pack(today));
+assert.notDeepEqual(pack(today), pack('2026-12-25'));
+for (let i=0; i<365; i++) {
+  const cards = pack(dayKey(new Date(2026,0,i+1)));
+  assert.equal(new Set(cards.map(s => s.name)).size, 3);
+  for (const s of cards) {
+    setShareUrl(s);
+    assert.equal(idOf(readShareUrl()), idOf(s));
+  }
+}
+const sample = {name:'Mira',salt:0,rarity:'RARE',shiny:false,mythology:'greek',seed:'mira',temperament:'lazy'};
+assert.equal(lore(sample),lore({...sample}));
+const found = collect([],sample);
+found[0].favorite = true;
+found[0].best = 6;
+const repeated = collect(found, {...sample, name:'MIRA'});
+assert.equal(repeated.length,1);
+assert.equal(repeated[0].best,6);
+assert.ok(repeated[0].favorite);
+const more = collect(repeated,{...sample,salt:1});
+assert.equal(more.length,2);
+assert.equal(more[0].best,0);
+assert.ok(saveAlbum(more));
+assert.deepEqual(JSON.parse(JSON.stringify(more)),loadAlbum());
+store.set('mythkin:v5:album','[null,{},false]');
+assert.deepEqual(loadAlbum(),[]);
+console.log('Daily packs, field notes and album persistence ok');

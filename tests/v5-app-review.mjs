@@ -55,6 +55,12 @@ if (!await evaluate(`document.querySelector('.foil-label').textContent.includes(
   throw new Error('Touch reflection missing');
 await shot('mythic-tilt');
 await touch('touchEnd', []);
+await click('.flip');
+await waitFor('document.querySelector(".card-turn").dataset.back === "true"');
+await delay(600);
+await shot('mythic-back');
+await click('.flip');
+await delay(550);
 await send('Emulation.setEmulatedMedia', { features:[{name:'prefers-reduced-motion',value:'reduce'}] });
 await clickText('SQUARE');
 await waitFor('!!document.querySelector(".foil-zone[data-format=square] img")?.naturalWidth');

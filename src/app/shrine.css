@@ -202,3 +202,24 @@ button { font: inherit; color: inherit; }
   .shrine::after { height: 30vh; }
   .hint { display: none; }
 }
+
+.foil-zone { container-type:inline-size; }
+.card-turn { position:relative; width:100%; height:100%; transform-style:preserve-3d; transition:transform .48s cubic-bezier(.22,1,.36,1); }
+.card-turn[data-back=true] { transform:rotateY(180deg); }
+.foil-face,.card-reverse { backface-visibility:hidden; }
+.card-reverse { position:absolute; inset:0; transform:rotateY(180deg); border-radius:3%; padding:6% 8%;
+  display:flex; flex-direction:column; justify-content:space-evenly; text-align:center; align-items:center;
+  background:repeating-linear-gradient(135deg,#ffffff05 0 1px,transparent 1px 6px),radial-gradient(ellipse,#29233e,#0a0914);
+  box-shadow:inset 0 0 0 3px var(--edge),inset 0 0 0 8px #171228,inset 0 0 0 9px var(--edge);
+  font:4cqi var(--px); color:var(--edge); }
+.card-reverse strong { width:100%; font-size:7cqi; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.card-reverse p { margin:2% 0; font:4.4cqi/1.35 var(--mono); color:#fff5dc; }
+.card-reverse small { font:3.5cqi var(--px); }
+.swatches { display:flex; gap:2cqi; margin:2cqi 0; }
+.swatches i { width:6cqi; height:6cqi; transform:rotate(45deg); box-shadow:inset 0 0 0 1px #ffffff69; }
+.foil-controls { display:flex; align-items:center; gap:12px; }
+.flip { font:11px var(--px); background:#272138; color:#ffe188; border:0; padding:10px; cursor:pointer; }
+.foil-label { text-align:center; font-size:10px; }
+@media(prefers-reduced-motion:reduce) {
+  .card-turn { transition:none; }
+}
