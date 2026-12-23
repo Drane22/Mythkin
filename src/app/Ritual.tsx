@@ -1,11 +1,14 @@
+import type { Rarity } from '../v5/types';
+import { RARITY_INK } from './card';
+
 const RUNES = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ';
 
 /** The short summon ritual: two rune rings spin up around the name, then burst into the transition. */
-export function Ritual({ name }: { name: string }) {
+export function Ritual({ name, rarity }: { name: string; rarity: Rarity }) {
   const outer = Array.from({ length: 24 }, (_, i) => RUNES[(i * 7 + name.length) % RUNES.length]);
   const inner = Array.from({ length: 14 }, (_, i) => RUNES[(i * 5 + name.charCodeAt(0)) % RUNES.length]);
   return (
-    <div className="ritual" aria-hidden="true">
+    <div className="ritual" style={{color: RARITY_INK[rarity]}} aria-hidden="true">
       <svg viewBox="-100 -100 200 200" className="ritual-rings">
         <g className="ring ring-outer">
           <circle r="86" />

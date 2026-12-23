@@ -58,7 +58,9 @@ Names never leave your device unless you choose to share a link.
 - Open the Sun, Moon and Star seals in **Daily pack**. The three rolls change at local midnight. Each seal is free and can be revisited.
 - **Album** remembers completed summons in this browser. Search by name or mythology, filter by tier or shiny status, and star favorites. Select a portrait to bring back its exact roll.
 - In **Echo**, repeat the sequence with the four pads or keys 1 through 4. Watch the shapes to play muted. Each monster keeps its own best round.
-- Choose **Flip card** in the foil viewer for the creature?s field note, colors and traits. The interactive link includes this reverse side. PNG exports show the front.
+- Choose a pose and camera angle under **Share**. Links and QR codes remember your pose, angle and card format. Choose **Flip card** in the foil viewer for the creature?s field note, colors and traits. The interactive link includes this reverse side. PNG exports show the front.
+
+Find eight **Stamps** in the album. Collect rare finishes, discover new mythologies or complete Echo to earn them.
 
 The album, scores and favorites are local to your browser. Clearing site data removes them. Save a link to keep the exact roll outside the album.
 

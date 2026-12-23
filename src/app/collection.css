@@ -85,3 +85,17 @@
   .actions .px-btn { padding:0 6px; letter-spacing:.05em; font-size:11px; }
   .echo p { font-size:13px; }
 }
+
+.stamps h2 { margin:24px auto; text-align:center; font-size:14px; color:#ffdf85; }
+.stamp-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.stamp-grid article { text-align:center; padding:14px 6px; display:grid; justify-items:center; gap:8px; background:#0a0914; border:2px dashed #534766; color:#c2b6dc; }
+.stamp-grid b { font-size:30px; line-height:46px; width:48px; height:48px; background:#241e38; color:#9388b0; }
+.stamp-grid strong,.stamp-grid small { font:11px var(--px); }
+.stamp-grid span { font-size:13px; min-height:32px; }
+.stamp-grid article[data-earned=true] { background:linear-gradient(145deg,#4c2b26,#171325); border:2px solid #f8cd6b; color:#ffe4ac; }
+.stamp-grid article[data-earned=true] b { background:#ffdc75; color:#4b2620; transform:rotate(-7deg); }
+@media(max-width:600px) {
+  .stamp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .book-tabs { flex-wrap:wrap; }
+  .book-tabs button { letter-spacing:0; font-size:10px; }
+}

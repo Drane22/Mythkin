@@ -1,3 +1,4 @@
+import { withPose, type Pose } from './pose';
 import { meadow } from './meadow';
 import { Sculptor } from './sculptor';
 import * as THREE from 'three';
@@ -375,9 +376,19 @@ export class Stage {
     this.canvas.remove();
   }
 
+  photograph(pose: Pose, angle: number): HTMLCanvasElement {
+    const l = this.live;
+    if (!l) throw new Error('Missing monster');
+    return withPose(l.rig, pose, angle, () => {
+      this.useLive(l);
+      l.fx.update(0, this.time, {camera: this.camera, pointer: null});
+      return this.capture();
+    });
+  }
+
   /** A copy of the current pixel frame at native low resolution (for cards). */
-  capture(): HTMLCanvasElement {
-    this.render();
+  capture(redraw = true): HTMLCanvasElement {
+    if (redraw) this.render();
     const c = document.createElement('canvas');
     c.dataset.center = String(this.focus()?.y ?? 0.5);
     c.width = this.canvas.width; c.height = this.canvas.height;

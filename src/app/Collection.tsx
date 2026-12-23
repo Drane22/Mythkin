@@ -1,3 +1,4 @@
+import { stamps } from './stamps';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { dayKey, idOf, pack, type Find } from './album';
 import { RARITY_INK } from './card';
@@ -26,7 +27,7 @@ function Seal({ index }: { index: number }) {
 export function Collection({initial, album, close, choose, toggle}: Props) {
   const dialog = useRef<HTMLDivElement>(null);
   useModalFocus(dialog, close);
-  const [tab, setTab] = useState(initial);
+  const [tab, setTab] = useState<'daily' | 'album' | 'stamps'>(initial);
   const [day, setDay] = useState(() => dayKey());
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
@@ -35,6 +36,7 @@ export function Collection({initial, album, close, choose, toggle}: Props) {
     const tick = window.setInterval(() => setDay(dayKey()), 15000);
     return () => clearInterval(tick);
   }, []);
+  const awards = stamps(album);
   const draws = pack(day);
   const opened = draws.map(s => album.find(f => idOf(f) === idOf(s)));
   const myths = new Set(album.map(f => f.mythology));
@@ -49,10 +51,21 @@ export function Collection({initial, album, close, choose, toggle}: Props) {
         <div className="book-tabs">
           <button aria-pressed={tab === 'daily'} onClick={() => setTab('daily')}>Daily pack</button>
           <button aria-pressed={tab === 'album'} onClick={() => setTab('album')}>Album · {album.length}</button>
+          <button aria-pressed={tab === 'stamps'} onClick={() => setTab('stamps')}>Stamps</button>
         </div>
         <button className="px-icon" aria-label="Close" onClick={close}>✕</button>
       </div>
-      {tab === 'daily' ? <section className="daily">
+      {tab === 'stamps' ? <section className="stamps">
+        <h2>{awards.filter(a => a.score >= a.goal).length} / {awards.length} stamps</h2>
+        <div className="stamp-grid">{awards.map(a =>
+          <article key={a.title} data-earned={a.score >= a.goal}>
+            <b aria-hidden="true">{a.mark}</b>
+            <strong>{a.title}</strong>
+            <span>{a.task}</span>
+            <small>{a.score >= a.goal ? 'Collected' : a.score + ' / ' + a.goal}</small>
+          </article>)}
+        </div>
+      </section> : tab === 'daily' ? <section className="daily">
         <h2>{opened.every(Boolean) ? 'Pack complete!' : 'Break a seal'}</h2>
         <p>{opened.every(Boolean) ? 'Revisit any of today’s three. A fresh pack arrives at local midnight.' :
           'Pick a card to summon its monster. All three are yours to open today.'}</p>

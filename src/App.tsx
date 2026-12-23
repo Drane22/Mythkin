@@ -1,3 +1,4 @@
+import { readPrint, type Print } from './app/print';
 import { Echo } from './app/Echo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readShareUrl, setShareUrl, shareUrl, type Summon } from './app/links';
@@ -23,7 +24,8 @@ export default function App() {
   const stage = useRef<Stage | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const timers = useRef<number[]>([]);
-  const openCard = useRef(new URLSearchParams(location.search).get('card') === '1' && !!readShareUrl());
+  const openCard = useRef(new URLSearchParams(location.search).get('card') === '1' && readShareUrl()
+    ? readPrint(location.search) : null);
   const pending = useRef(false);
   const [busy, setBusy] = useState(true);
   const [echo, setEcho] = useState('');
@@ -33,14 +35,14 @@ export default function App() {
   const [genome, setGenome] = useState<Genome | null>(null);
   const [recent, setRecent] = useState<Summon[]>(() => loadRecent());
   const [intro, setIntro] = useState(true);
-  const [ritual, setRitual] = useState<{ name: string; key: number } | null>(null);
+  const [ritual, setRitual] = useState<{ name: string; key: number; rarity: Rarity } | null>(null);
   const [reveal, setReveal] = useState(0);
   const [fx, setFx] = useState<{ key: number; rarity: Rarity; shiny: boolean } | null>(null);
   const [text, setText] = useState('');
   const [sound, setSound] = useState(() => {
     try { return localStorage.getItem('mythkin.sound') === 'on'; } catch { return false; }
   });
-  const [sheet, setSheet] = useState<{ art: HTMLCanvasElement } | null>(null);
+  const [sheet, setSheet] = useState<Print | null>(null);
   const [toast, setToast] = useState('');
 
 
@@ -62,7 +64,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       const st = stage.current;
       if (!st || st.transitioning) return;
-      const image = portrait(st.capture());
+      const image = portrait(st.capture(false));
       setAlbum(all => all.map(f => idOf(f) === idOf(genome) ? {...f, portrait: image} : f));
     }, 360);
     return () => window.clearTimeout(timer);
@@ -79,7 +81,7 @@ export default function App() {
     const browsing = how === 'browse';
     try {
       if (how !== 'instant') {
-        if (ceremonial && !st.reduced) setRitual({ name: s.name, key: Date.now() });
+        if (ceremonial && !st.reduced) setRitual({ name: s.name, rarity: g.rarity, key: Date.now() });
         st.voice.summon(g, !ceremonial);
       }
       const duration = how === 'instant' || st.reduced ? 0 : browsing ? 0.32 : ceremonial ? 0.62 : 0.48;
@@ -193,8 +195,8 @@ export default function App() {
 
   useEffect(() => {
     if (!genome || busy || !openCard.current || !stage.current) return;
-    openCard.current = false;
-    setSheet({ art: stage.current.capture() });
+    setSheet(openCard.current);
+    openCard.current = null;
   }, [genome, busy]);
 
   const toggleSound = () => {
@@ -205,16 +207,8 @@ export default function App() {
     if (on) stage.current?.voice.play('chirp');
   };
 
-  // The card art is a frame of the stage, so wait for any running transition to settle first.
   const openShare = () => {
-    const st = stage.current;
-    if (!st || !genome) return;
-    const take = (tries = 0) => {
-      if (st !== stage.current) return;
-      if (st.transitioning && tries < 60) { later(50, () => take(tries + 1)); return; }
-      setSheet({ art: st.capture() });
-    };
-    take();
+    if (!pending.current && genome) setSheet(readPrint(''));
   };
 
   const entry = genome && album.find(f => idOf(f) === idOf(genome));
@@ -229,7 +223,7 @@ export default function App() {
       {busy && !ritual && <div className="preparing" role="status" aria-label="Preparing monster"><i/><i/><i/></div>}
       <div className="motes" aria-hidden="true">{Array.from({length: 28}, (_,i) =>
         <i key={i} style={{left: (i*37%100)+'%', top: (35+i*17%49)+'%', animationDelay: -i*0.7+'s'}} />)}</div>
-      {ritual && <Ritual key={ritual.key} name={ritual.name} />}
+      {ritual && <Ritual key={ritual.key} name={ritual.name} rarity={ritual.rarity} />}
       {fx && stage.current && host.current && (
         <RarityReveal key={fx.key} rarity={fx.rarity} shiny={fx.shiny} stage={stage.current} host={host.current} onDone={() => setFx(null)} />
       )}
@@ -311,8 +305,8 @@ export default function App() {
           setText('');
           void present({name:s.name,salt:s.salt}, fresh ? 'ritual' : 'browse');
         }} />}
-      {sheet && genome && current && (
-        <ShareSheet genome={genome} art={sheet.art} url={shareUrl(current)} onClose={() => setSheet(null)} toast={say} />
+      {sheet && genome && current && stage.current && (
+        <ShareSheet genome={genome} stage={stage.current} initial={sheet} url={shareUrl(current)} onClose={() => setSheet(null)} toast={say} />
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

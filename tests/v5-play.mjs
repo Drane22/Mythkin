@@ -35,6 +35,11 @@ try {
   await click('.tools .book-link:nth-child(2)');
   await waitFor('!!document.querySelector(".recall")');
   await shot('album');
+  await clickText('Stamps');
+  await waitFor('document.querySelectorAll(".stamp-grid article").length===8');
+  await shot('stamps');
+  await click('.book-tabs button:nth-child(2)');
+  await waitFor('!!document.querySelector(".star")');
   if (!await evaluate('document.querySelector(".star").ariaPressed === "true"')) await click('.star');
   await click('.library .px-icon');
   await send('Page.navigate',{url:APP});
@@ -42,7 +47,7 @@ try {
   await click('.tools .book-link:nth-child(2)');
   await waitFor('!!document.querySelector(".star")');
   assert.equal(await evaluate('document.querySelector(".star").ariaPressed'),'true');
-  assert.ok(await evaluate('document.querySelector(".recall").textContent.includes("1")'));
+  assert.ok(await evaluate('document.querySelector(".recall small:last-child").textContent.includes("1")'));
   await click('.recall');
   await ready();
   assert.equal(await evaluate('location.search'),url);

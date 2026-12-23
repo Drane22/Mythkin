@@ -223,3 +223,19 @@ button { font: inherit; color: inherit; }
 @media(prefers-reduced-motion:reduce) {
   .card-turn { transition:none; }
 }
+
+.photo-tools { display:flex; justify-content:center; gap:5px; margin-bottom:8px; }
+.photo-tools :is(select,button) { font:11px var(--px); color:#ffe5aa; background:#211b30; min-height:38px; border:0; padding:0 10px; min-width:40px; cursor:pointer; }
+.photo-tools button:disabled { opacity:.5; }
+.photo-tools select { max-width:46%; }
+.photo-tools button:first-of-type,.photo-tools button:last-of-type { font-size:19px; }
+@media(max-height:750px) {
+  .sheet-card { margin:2px 0; padding:6px 0; gap:8px; }
+  .foil-zone { width:min(80%,36dvh); }
+  .foil-zone[data-format=square] { width:min(80%,45dvh); }
+}
+
+.ritual::before { content:''; position:absolute; inset:9%; border-radius:50%; opacity:0; box-shadow:0 0 75px currentColor,inset 0 0 90px currentColor; animation:leak .38s .26s ease-out both; }
+.ritual circle { stroke:currentColor; }
+.ritual text { fill:currentColor; filter:drop-shadow(0 0 3px currentColor); }
+@keyframes leak { from { transform:scale(.86); opacity:0; } to { transform:scale(1); opacity:.5; } }

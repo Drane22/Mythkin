@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 
 const dir = mkdtempSync(join(tmpdir(), 'v5-links-'));
 const out = join(dir, 'links.mjs');
-await build({ stdin: { contents: "export * from './src/app/links.ts'; export * from './src/app/recent.ts'; export * from './src/app/album.ts'; export * from './src/app/lore.ts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
+await build({ stdin: { contents: "export * from './src/app/links.ts'; export * from './src/app/recent.ts'; export * from './src/app/album.ts'; export * from './src/app/lore.ts'; export * from './src/app/print.ts'; export * from './src/app/stamps.ts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
 
 const store = new Map();
 let href = 'https://example.test/mythkin/?debug=1#x';
@@ -17,7 +17,7 @@ globalThis.window = {
   history: { replaceState: (_s, _t, url) => { href = url; } },
 };
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-const { shareUrl, readShareUrl, setShareUrl, loadRecent, pushRecent, dayKey, pack, idOf, collect, saveAlbum, loadAlbum, lore } = await import(pathToFileURL(out).href);
+const { shareUrl, readShareUrl, setShareUrl, loadRecent, pushRecent, dayKey, pack, idOf, collect, saveAlbum, loadAlbum, lore, printUrl, readPrint, stamps } = await import(pathToFileURL(out).href);
 rmSync(dir, { recursive: true, force: true });
 
 // Links carry the normalised name and salt only, and read back exactly.
@@ -82,3 +82,20 @@ assert.deepEqual(JSON.parse(JSON.stringify(more)),loadAlbum());
 store.set('mythkin:v5:album','[null,{},false]');
 assert.deepEqual(loadAlbum(),[]);
 console.log('Daily packs, field notes and album persistence ok');
+
+for (const pose of ['Candid','Wink','Cheer','Sleepy','Glare']) {
+  for (const angle of [-65,-22,0,65]) {
+    const print = {pose,angle,format:'square'};
+    const link = new URL(printUrl(shareUrl(sample),print));
+    assert.deepEqual(readPrint(link.search), print);
+    assert.equal(link.searchParams.get('card'),'1');
+  }
+}
+assert.deepEqual(readPrint('?pose=invalid&a=-9000&shape=wide'), {pose:'Candid',angle:-22,format:'portrait'});
+console.log('Card pose links ok');
+
+assert.ok(stamps([]).every(a => a.score === 0));
+const five = Array.from({length:5},(_,salt) => ({...sample,salt, best:8, shiny:true}));
+assert.deepEqual(stamps(five).filter(a=>a.score >= a.goal).map(a=>a.title),
+  ['First steps','Many faces','In tune','Stargazer','Maestro']);
+console.log('Album stamps ok');
