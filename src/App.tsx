@@ -1,3 +1,4 @@
+import { Echo } from './app/Echo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readShareUrl, setShareUrl, shareUrl, type Summon } from './app/links';
 import { generateRandomName } from './app/names';
@@ -9,7 +10,10 @@ import { generateGenome, TIER_ODDS } from './v5/genome';
 import { MYTHOS } from './v5/mythos';
 import { Stage } from './v5/stage';
 import type { Genome, Rarity } from './v5/types';
+import { Collection } from './app/Collection';
+import { collect, idOf, loadAlbum, portrait, saveAlbum, type Find } from './app/album';
 import './app/shrine.css';
+import './app/collection.css';
 
 type How = 'ritual' | 'transition' | 'instant' | 'browse';
 
@@ -21,7 +25,10 @@ export default function App() {
   const timers = useRef<number[]>([]);
   const openCard = useRef(new URLSearchParams(location.search).get('card') === '1' && !!readShareUrl());
   const pending = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [echo, setEcho] = useState('');
+  const [book, setBook] = useState<'daily' | 'album' | null>(null);
+  const [album, setAlbum] = useState(loadAlbum);
   const [current, setCurrent] = useState<Summon | null>(null);
   const [genome, setGenome] = useState<Genome | null>(null);
   const [recent, setRecent] = useState<Summon[]>(() => loadRecent());
@@ -43,6 +50,24 @@ export default function App() {
     later(2200, () => setToast((t) => (t === m ? '' : t)));
   }, []);
 
+  useEffect(() => {
+    if (album.length && !saveAlbum(album)) say('Album storage full. New finds are temporary.');
+  }, [album, say]);
+  const favorite = (entry: Find) => setAlbum(all => all.map(f =>
+    idOf(f) === idOf(entry) ? {...f, favorite: !f.favorite} : f));
+
+  // Capture a small portrait only after the frame and layout have settled.
+  useEffect(() => {
+    if (intro || !genome || busy) return;
+    const timer = window.setTimeout(() => {
+      const st = stage.current;
+      if (!st || st.transitioning) return;
+      const image = portrait(st.capture());
+      setAlbum(all => all.map(f => idOf(f) === idOf(genome) ? {...f, portrait: image} : f));
+    }, 360);
+    return () => window.clearTimeout(timer);
+  }, [intro, genome, busy]);
+
   const present = useCallback(async (s: Summon, how: How, record = true, direction = 1) => {
     const st = stage.current;
     if (!st || pending.current) return;
@@ -62,7 +87,8 @@ export default function App() {
       if (st !== stage.current) return;
       setGenome(g);
       setCurrent(s);
-      if (record) setRecent(pushRecent(s));
+      if (record) setRecent(pushRecent({name:s.name, salt:s.salt}));
+      if (how !== 'instant') setAlbum(all => collect(all, g));
       if (record || browsing) setShareUrl(s);
       setReveal(r => r + 1);
       if (how !== 'instant' && !browsing) {
@@ -117,13 +143,13 @@ export default function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (sheet || t.closest('input, textarea, canvas, [role="dialog"]')) return;
+      if (echo || book || sheet || t.closest('input, textarea, canvas, [role="dialog"]')) return;
       if (e.key === 'ArrowRight') browse(1);
       if (e.key === 'ArrowLeft') browse(-1);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [browse, sheet]);
+  }, [browse, sheet, book, echo]);
 
   // Swipe on the name plate (the stage itself is for spinning and poking).
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -160,10 +186,10 @@ export default function App() {
   // The share sheet covers the stage: stop rendering underneath it.
   useEffect(() => {
     const st = stage.current;
-    if (!st || !sheet) return;
+    if (!st || (!sheet && !book && !echo)) return;
     st.stop();
     return () => st.start();
-  }, [sheet]);
+  }, [sheet, book, echo]);
 
   useEffect(() => {
     if (!genome || busy || !openCard.current || !stage.current) return;
@@ -191,6 +217,7 @@ export default function App() {
     take();
   };
 
+  const entry = genome && album.find(f => idOf(f) === idOf(genome));
   const myth = genome ? MYTHOS[genome.mythology] : null;
 
   return (
@@ -211,9 +238,13 @@ export default function App() {
         <button className="brand" disabled={busy} onClick={() => { setIntro(true); input.current?.focus(); }} aria-label="Mythkin, summon a new name">
           <span aria-hidden="true">◆</span> MYTHKIN
         </button>
+        <div className="tools">
+          <button className="book-link gift" disabled={busy} onClick={() => setBook('daily')}>Daily pack</button>
+          <button className="book-link" disabled={busy} onClick={() => setBook('album')}>Album</button>
         <button className="px-icon" onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Sound on' : 'Sound off'} title="Sound">
           {sound ? '♪' : '♪̸'}
         </button>
+        </div>
       </header>
 
       {intro && (
@@ -260,13 +291,26 @@ export default function App() {
 
         {genome && !intro && (
           <div className="actions">
-            <button className="px-btn" onClick={() => current && present({ name: current.name, salt: current.salt + 1 }, 'transition')} disabled={busy}>↻ REROLL</button>
+            <button className="px-btn" onClick={() => current && present({ name: current.name, salt: (current.salt + 1) % 10000 }, 'transition')} disabled={busy}>↻ REROLL</button>
+            <button className="px-btn echo-button" disabled={busy} onClick={() => {
+              if (stage.current) setEcho(entry?.portrait || portrait(stage.current.capture()));
+            }}>♫ Echo</button>
             <button className="px-btn" onClick={openShare} disabled={busy}>⤴ SHARE</button>
           </div>
         )}
         <p className="hint">DRAG TO SPIN · TAP TO POKE{recent.length > 1 ? ' · SWIPE RARITY TO BROWSE' : ''}</p>
       </footer>
 
+      {echo && genome && stage.current && <Echo image={echo} genome={genome} best={entry?.best ?? 0}
+        voice={stage.current.voice} sound={sound} toggleSound={toggleSound} close={() => setEcho('')}
+        record={best => setAlbum(all => all.map(f => idOf(f) === idOf(genome) ? {...f, best} : f))} />}
+      {book && <Collection initial={book} album={album} toggle={favorite} close={() => setBook(null)}
+        choose={(s, fresh) => {
+          setBook(null);
+          setIntro(false);
+          setText('');
+          void present({name:s.name,salt:s.salt}, fresh ? 'ritual' : 'browse');
+        }} />}
       {sheet && genome && current && (
         <ShareSheet genome={genome} art={sheet.art} url={shareUrl(current)} onClose={() => setSheet(null)} toast={say} />
       )}

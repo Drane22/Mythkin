@@ -93,6 +93,11 @@ export class Voice {
 
   dispose() { void this.ctx?.close(); }
 
+  note(key: number) {
+    if (!this.ctx || this.muted) return;
+    this.mallet(this.ctx.currentTime, [293.66, 369.99, 440, 587.33][key], 0.12);
+  }
+
   summon(g: Genome, quick: boolean) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime, seed = hash(g.seed);

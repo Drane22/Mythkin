@@ -218,6 +218,7 @@ export class Stage {
   private sculptor = new Sculptor();
   private cache = new Map<string, Live>();
   private disposed = false;
+  private listeners = new AbortController();
 
   // Keep the synchronous entry point for the standalone model inspector.
   setGenome(g: Genome, transition?: TransitionKind): void {
@@ -358,6 +359,7 @@ export class Stage {
   dispose(): void {
     this.stop();
     this.disposed = true;
+    this.listeners.abort();
     this.sculptor.dispose();
     this.field.dispose();
     this.voice.dispose();
@@ -683,7 +685,7 @@ export class Stage {
     window.addEventListener('pointermove', (e) => {
       const r = c.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) track(e);
-    });
+    }, { signal: this.listeners.signal });
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId);
       this.dragging = true; this.moved = false;

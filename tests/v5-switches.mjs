@@ -1,22 +1,5 @@
 // Run with the Vite dev server and an isolated Chrome review instance (same settings as v5-app-review).
-const PORT = process.env.CDP_PORT ?? '9351';
-const APP = process.env.APP_URL ?? 'http://127.0.0.1:5199/';
-
-
-const tabs = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-const tab = tabs.find((t) => t.type === 'page');
-const socket = new WebSocket(tab.webSocketDebuggerUrl);
-const pending = new Map(); let serial = 0; const errors = [];
-socket.addEventListener('message', (ev) => {
-  const m = JSON.parse(ev.data);
-  if (m.id) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(m.error) : p.resolve(m.result); }
-  else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
-  else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
-});
-await new Promise((r) => socket.addEventListener('open', r, { once: true }));
-const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++serial; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
-const evaluate = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails)); return r.result.value; };
-const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+import {send, evaluate, delay, APP, errors, socket} from './review-client.mjs';
 
 try {
   await send('Runtime.enable');
