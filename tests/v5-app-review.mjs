@@ -19,9 +19,9 @@ for (const [label, w, h, mobile] of [['desktop', 1440, 900, false], ['mobile', 3
   await delay(450); await shot(`${label}-2-ritual`);
   await ready(); await delay(900); await shot(`${label}-3-reveal`);
   const afterSummon = await state();
-  await clickText('REROLL'); await ready(); await delay(550); await shot(`${label}-4-reroll`);
+  await clickText('Reroll'); await ready(); await delay(550); await shot(`${label}-4-reroll`);
   const afterReroll = await state();
-  await clickText('SHARE'); await waitFor('!!document.querySelector(".foil-face img")');
+  await clickText('Share'); await waitFor('!!document.querySelector(".foil-face img")');
   await evaluate('document.querySelector(".foil-zone").focus()');
   await send('Input.dispatchKeyEvent', {type:'keyDown', key:'ArrowRight', code:'ArrowRight'});
   await delay(350);

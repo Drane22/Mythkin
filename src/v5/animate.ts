@@ -87,12 +87,33 @@ export class Life {
     return entries[0][0];
   }
 
-  update(dt: number, pointer: THREE.Vector3 | null): void {
+  update(dt: number, pointer: THREE.Vector3 | null, bite?: number): void {
     dt = Math.min(dt, 1 / 20);
     this.t += dt;
     const { rig, g } = this;
     const t = this.t;
     const calm = this.reduced ? 0.35 : 1;
+
+    // Follow the toss, snap the jaw shut, then chew and celebrate in character.
+    let catchApple = 0, delight = 0, chew = 0;
+    if (bite !== undefined) {
+      this.fidget = this.reaction = null;
+      this.nextFidget = t + 1;
+      if (bite >= 0 && bite < dt) {
+        this.onSound('slurp');
+        if (!this.reduced) this.squash.v += 3.8;
+      }
+      if (!this.reduced) {
+        catchApple = bump((bite + 0.52) / 0.58);
+        delight = bump(bite / 1.06);
+        chew = Math.sin(bite * 26) * bump(bite / 0.6);
+        if (bite >= 0.52 && bite < 0.52 + dt) {
+          const eager = g.temperament === 'playful' || g.temperament === 'jittery';
+          if (eager && !rig.hover) this.jump(1.55);
+          this.onSound(eager ? 'giggle' : g.temperament === 'grumpy' ? 'grunt' : 'chirp');
+        }
+      }
+    }
 
     // ── schedule fidgets
     if (!this.reduced && !this.fidget && !this.reaction && t > this.nextFidget) {
@@ -154,7 +175,11 @@ export class Life {
     rig.torso.rotation.x = (F === 'yawn' ? -0.1 * fe : 0) + (R === 'grunt' ? 0.08 * re : 0);
 
     // ── gaze target
-    if (pointer) this.gazeGoal.copy(pointer);
+    if (bite !== undefined && !this.reduced) {
+      const p = clamp(1 + bite / 0.7, 0, 1);
+      this.gazeGoal.set((p - 1) * rig.height, (0.64 + 0.43 * Math.sin(p * Math.PI)) * rig.height, 1.5);
+    }
+    else if (pointer) this.gazeGoal.copy(pointer);
     else if (t > this.nextGaze || F === 'lookAround') {
       const fast = F === 'lookAround';
       if (t > this.nextGaze) {
@@ -178,6 +203,8 @@ export class Life {
     let shake = R === 'angry' ? Math.sin(rt * 30) * 0.12 * re : 0;
     if (R === 'giggle') shake = Math.sin(rt * 22) * 0.06 * re;
     rig.neck.rotation.set(-this.headPitch + (F === 'yawn' ? -0.25 * fe : 0), this.headYaw + shake, (F === 'tilt' ? this.side * 0.35 * fe : 0) + Math.sin(t * 0.5) * 0.03 * calm);
+    rig.neck.rotation.x += chew * 0.1 - catchApple * 0.12;
+    rig.neck.rotation.z += delight * (g.temperament === 'lazy' ? 0.32 : 0.17);
 
     // ── eyes: look, blink, reaction scale
     if (t > this.blinkAt && this.blinkT < 0) { this.blinkT = 0; this.doubleBlink = Math.random() < 0.2; }
@@ -191,7 +218,7 @@ export class Life {
         else { this.blinkT = -1; this.blinkAt = t + 1.8 + Math.random() * 3.5; }
       }
     }
-    let eyeTarget = 1, squint = 1;
+    let eyeTarget = 1 + catchApple * 0.25, squint = 1 - delight * 0.93;
     if (R === 'shock') eyeTarget = 1 + 0.35 * re;
     if (R === 'giggle' || R === 'angry') squint = 1 - 0.6 * re;
     if (R === 'grunt') squint = 1 - 0.45 * re;
@@ -205,6 +232,7 @@ export class Life {
 
     // ── mouth & tongue
     let open = rig.mouth.rest;
+    open += catchApple * 1.4 - 0.6 * delight - 0.64 * chew;
     if (R === 'shock') open += 0.8 * re;
     if (R === 'giggle') open += (0.5 + Math.abs(Math.sin(rt * 20)) * 0.4) * re;
     if (R === 'angry') open += 0.9 * re;
@@ -232,6 +260,7 @@ export class Life {
       if (R === 'shock' || R === 'giggle') { rz += a.side * 0.9 * re; ex -= 0.5 * re; }
       if (R === 'angry') { rx -= 0.6 * re; ex -= 1.2 * re; }
       if (F === 'yawn') { rz += a.side * 0.5 * fe; rx -= 0.3 * fe; }
+      rz += a.side * (catchApple * 0.55 + delight * (g.temperament === 'playful' ? 1.9 : 0.7));
       if (this.hop.air) { rz += a.side * 0.6; }
       a.shoulder.rotation.set(rx, ry, rz + swing * a.side);
       a.elbow.rotation.x = ex;
@@ -245,6 +274,7 @@ export class Life {
     let amp = 0.1 * calm, freq = 2.2;
     if (F === 'tailSwish') { amp += 0.35 * fe; freq = 7; }
     if (R === 'giggle' || R === 'shock') { amp += 0.25 * re; freq = 9; }
+    if (delight) { amp += 0.38 * delight; freq = 10; }
     rig.tail.forEach((j, i) => {
       const r0 = rig.tailRest[i];
       j.rotation.set(r0.x + Math.sin(t * freq * 0.7 - i * 0.5) * amp * 0.35, r0.y, r0.z + Math.sin(t * freq - i * 0.55) * amp);
@@ -261,6 +291,7 @@ export class Life {
       let flap = Math.sin(t * 2.1) * 0.1 * calm;
       if (F === 'wingFlap') flap += Math.sin(ft * 18) * 0.6 * fe;
       if (R === 'shock') flap += Math.sin(rt * 20) * 0.5 * re;
+      flap += Math.sin(t * 20) * 0.5 * delight;
       w.rotation.y = s * (-0.6 + flap);
     }
 

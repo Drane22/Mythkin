@@ -40,8 +40,11 @@ void main() {
   float y = uv.y;
   vec3 c = mix(bottom, top, smoothstep(0.3, 0.85, y));
   if (kind == 1) { // dusk: warm horizon band
-    c = mix(c, glow, exp(-pow((y - 0.5) * 4.5, 2.0)) * 0.85);
-    c = mix(c, tintA, exp(-pow((y - 0.64) * 6.0, 2.0)) * 0.35);
+    float cloud = fbm(uv * vec2(9., 19.) + vec2(seed + time * 0.009,0.));
+    float band = y + cloud * .05;
+    c = mix(c, tintA, exp(-pow(abs(band - .63) * 6., 2.)));
+    c = mix(c, glow, exp(-pow(abs(band - .52) * 9., 2.)));
+    c += smoothstep(.53,.57,cloud) * vec3(.10,.026,.08) * (1. - smoothstep(.52,.85,y));
   } else if (kind == 2) { // aurora curtains
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
@@ -125,7 +128,7 @@ export function buildSky(scene: Genome['scene'], myth: Mythos, r: Rng): Sky {
   const vis = (d: number) => d * Math.tan(THREE.MathUtils.degToRad(13));
   const palettes: Record<SkyKind, { top: string; bottom: string; glow: string; a: string; b: string }> = {
     night: { top: myth.sky.top, bottom: myth.sky.bottom, glow: myth.sky.bottom, a: '#000000', b: '#000000' },
-    dusk: { top: '#120e2a', bottom: '#3a2448', glow: '#d8744a', a: '#b04a6a', b: '#000000' },
+    dusk: { top: '#151344', bottom: '#392d69', glow: '#ff925e', a: '#7141bc', b: '#000000' },
     aurora: { top: '#03070d', bottom: '#0d1a24', glow: '#0d1a24', a: '#3dffa8', b: '#8a5cff' },
     nebula: { top: '#06040e', bottom: '#150f28', glow: '#150f28', a: '#c0408f', b: '#3f6dd8' },
     mist: { top: '#0d1119', bottom: '#2a3140', glow: '#5c6678', a: '#000000', b: '#000000' },
@@ -167,7 +170,10 @@ export function buildSky(scene: Genome['scene'], myth: Mythos, r: Rng): Sky {
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
   starGeo.setAttribute('color', new THREE.BufferAttribute(sc, 3));
-  screen.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors: true })));
+  screen.add(new THREE.Points(starGeo, new THREE.PointsMaterial({
+    size: 1, sizeAttenuation: false, vertexColors: true, transparent:true,
+    blending: THREE.AdditiveBlending, depthWrite:false,
+  })));
   const tint = new THREE.Color(kind === 'void' ? '#ff8080' : '#d8dcff');
   updaters.push((_, t) => {
     for (let i = 0; i < starCount; i++) {
@@ -219,7 +225,7 @@ export function buildSky(scene: Genome['scene'], myth: Mythos, r: Rng): Sky {
   };
   const moons: THREE.Mesh[] = [];
   // Moon x is a fraction of the half-width, resolved per aspect in layout().
-  const mx = (left ? -1 : 1) * r.range(0.45, 0.7), my = vis(30) * r.range(0.5, 0.68);
+  const mx = (left ? -1 : 1) * r.range(0.70, 0.82), my = vis(30) * r.range(0.50, 0.59);
   makeMoon(mc, gc, MOON_KIND[scene.moon], scene.moon === 'eclipse' ? 1.25 : 1.15, mx, my);
   if (scene.moon === 'twin') makeMoon('#ffb7a6', '#ff9a8a', 1, 0.55, mx + (left ? 0.22 : -0.22), my + 1.3);
 
@@ -247,12 +253,12 @@ export function buildSky(scene: Genome['scene'], myth: Mythos, r: Rng): Sky {
   if (scene.skyline !== 'none') {
     const far = new THREE.Color(P.bottom).lerp(new THREE.Color(P.top), 0.15).multiplyScalar(1.25);
     const near = new THREE.Color(P.bottom).multiplyScalar(0.45);
-    group.add(silhouette(scene.skyline, r, -14, 1.1, far));
-    group.add(silhouette(scene.skyline, r, -11, 0.75, near));
+    group.add(silhouette(scene.skyline, r, -14, scene.skyline === 'forest' ? .83 : 1.1, far));
+    group.add(silhouette(scene.skyline, r, -11, scene.skyline === 'forest' ? .60 : .75, near));
   }
 
   const light: Record<SkyKind, [string, string, string]> = {
-    night: ['#fff1dc', mc, '#a9b4ff'], dusk: ['#ffc290', '#ff9a6a', '#c08aa8'], aurora: ['#e6fff4', '#7dffc4', '#8ad6c8'],
+    night: ['#fff1dc', mc, '#a9b4ff'], dusk: ['#fff1e2', '#ffae76', '#bbadff'], aurora: ['#e6fff4', '#7dffc4', '#8ad6c8'],
     nebula: ['#ffe8f6', '#d68aff', '#a89cff'], mist: ['#e8eef8', '#c0ccdc', '#9aa6b8'], storm: ['#d8e2ff', '#8aa0d8', '#7a86a8'],
     cosmic: ['#f6e8ff', '#c09cff', '#b09cff'], void: ['#ffb0a8', '#ff3a2a', '#6a2a3a'],
   };
@@ -260,7 +266,13 @@ export function buildSky(scene: Genome['scene'], myth: Mythos, r: Rng): Sky {
   return {
     group,
     screen,
-    layout: (aspect) => { for (const m of moons) m.position.x = m.userData.fx * vis(30) * aspect; },
+    layout: (aspect) => {
+      dome.scale.x = vis(40) * Math.max(3.2, aspect * 1.02);
+      for (const m of moons) {
+        m.position.x = m.userData.fx * vis(30) * aspect;
+        m.scale.setScalar(Math.min(1, aspect * 1.35));
+      }
+    },
     update: (dt, t) => updaters.forEach((u) => u(dt, t)),
     flash: () => flash,
     keyLight: key,
@@ -288,7 +300,13 @@ function silhouette(kind: Exclude<Skyline, 'none'>, r: Rng, z: number, scale: nu
       for (; x <= X1; x += r.range(0.35, 0.7)) {
         const g = base + (0.5 + 0.3 * Math.sin(x * 0.3 + ph)) * scale;
         const h = r.range(0.6, 1.5) * scale;
-        push(x - 0.2, g); push(x, g + h); push(x + 0.2, g);
+        push(x - .26, g);
+        push(x - .1, g + .4*h); push(x - .2, g + .36*h);
+        push(x - .07, g + .68*h); push(x - .14, g + .64*h);
+        push(x, g + h);
+        push(x + .14, g + .64*h); push(x + .07, g + .68*h);
+        push(x + .2, g + .36*h); push(x + .1, g + .4*h);
+        push(x + .26, g);
       }
       break;
     case 'ruins':

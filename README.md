@@ -4,7 +4,7 @@
 
 **Try it: [mythkin-eta.vercel.app](https://mythkin-eta.vercel.app/)**
 
-![Mythkin's intro screen: "What monster hides in your name?" above a pixel-art monster on a floating island](docs/screenshots/hero.png)
+![Mythkin's intro screen: "What monster hides in your name?" above a horned purple mascot at dusk](docs/screenshots/hero.png)
 
 Type a name and Mythkin summons the one creature that belongs to it: a chunky, pixel-rendered 3D monster standing on a little night-time diorama, breathing, blinking, watching your cursor and reacting when you poke it. The same name always gives the same monster; **reroll** gives the same name a new roll.
 
@@ -12,11 +12,11 @@ Type a name and Mythkin summons the one creature that belongs to it: a chunky, p
 
 Mythkin is a small browser toy about the old idea that a name holds power. Every name hides exactly one monster, and Mythkin is the ritual that calls it out.
 
-There is no database and no server. The name you type is turned into a seed, and that seed deterministically picks everything about the creature: its mythology, body, face, skin, costume, rarity, the little world it stands in, even the pitch of its voice. Type the same name anywhere, on any device, and the same monster appears. Share links carry the normalized name and reroll number. Card links also open the foil viewer.
+There is no database and no server. The name you type is turned into a seed, and that seed deterministically picks everything about the creature: its mythology, body, face, skin, costume, rarity, the little world it stands in, even the pitch of its voice. Type the same name anywhere, on any device, and the same monster appears. Share links carry the normalized name and reroll number of each creature in the recipe. Card links also open the foil viewer.
 
 Each monster is a real 3D model built on the fly, then rendered at low resolution and scaled up as crisp pixel art, so it reads like a hand-made sprite but can turn, breathe and react. Fourteen mythologies (Greek, Norse, Egyptian, Japanese, Filipino, Celtic, Slavic and more) flavour the costumes, props and scenery, and seven rarity tiers, from Common to Forbidden, unlock rarer finishes.
 
-Names never leave your device unless you choose to share a link.
+Generation happens in your browser. The URL and the QR code on an exported card contain the names used, including the partner in a fusion.
 
 ## How it looks
 
@@ -43,35 +43,34 @@ Names never leave your device unless you choose to share a link.
   </tr>
 </table>
 
-- **Summon** a name to hear its melody with sound enabled. The rune circle runs while the next creature is sculpted. It enters the meadow and lands above its rarity and drop chance.
-- **Dice:** summon a random name.
-- **Reroll:** same name, new roll (#2, #3…).
-- **Browse:** swipe the rarity plate (or ‹ ›, or the arrow keys) through your recent summons, kept only on your device.
-- **Share** opens a portrait or square foil card. Move the pointer, drag on touchscreens or use the arrow keys to tilt it. Home resets the angle. The link and QR open the interactive viewer with `&card=1`. Image shares and downloads are still PNGs. Earlier links still open the creature.
-- **Play:** drag to spin, tap to poke, move the cursor and it watches you.
+- **Summon** a name or use the die for a surprise. The opening mascot is a preview and stays out of your album.
+- **Feed** throws an apple to the monster. Watch it take a bite and react according to its personality. Drag to spin or tap to poke.
+- **Fuse** with a saved roll or type a partner’s name. The first monster keeps its face, body, rarity and world. Its partner contributes colors, skin, wings, tail, voice and temperament. Fuse again to replace the partner or restore the original. Both originals stay intact.
+- **Reroll** changes the first monster’s roll and keeps its fusion partner. Swipe the rarity plate or use the arrow keys to browse recent summons.
+- **Share** opens the card studio. Pick a pose, angle, shape and frame. Tilt with a pointer, touch or arrow keys. Flip for field notes, colors and traits. The URL and QR code open the interactive viewer with these settings. Downloads and image shares are PNGs of the front.
 
 <p align="center"><img src="docs/screenshots/card.png" width="360" alt="Trading card for Hiro, a Legendary Persian monster with stone skin and a chrome film, with a QR code that opens Hiro on the live site"></p>
 <p align="center"><em>A share card. The QR code opens this exact monster.</em></p>
 
-## Play and collect
+## Collect monsters
 
-- Open the Sun, Moon and Star seals in **Daily pack**. The three rolls change at local midnight. Each seal is free and can be revisited.
-- **Album** remembers completed summons in this browser. Search by name or mythology, filter by tier or shiny status, and star favorites. Select a portrait to bring back its exact roll.
-- In **Echo**, repeat the sequence with the four pads or keys 1 through 4. Watch the shapes to play muted. Each monster keeps its own best round.
-- Choose a pose and camera angle under **Share**. Links and QR codes remember your pose, angle and card format. Choose **Flip card** in the foil viewer for the creature?s field note, colors and traits. The interactive link includes this reverse side. PNG exports show the front.
+- Swipe across **Daily pack** to tear the foil, flick through the cards and scratch the coating off the final pull. The buttons also work without gestures. All three cards enter your album when you open the wrapper. The daily selection changes at local midnight.
+- Pick a mythology and choose **Free pack** to discover three more creatures from that tradition. You can also leave it on **Surprise me**.
+- **Album** remembers summons, rolls and fusions in this browser. Search for either partner, filter by mythology or rarity, sort by name or rarity, and star favorites. Select a portrait to bring back its exact roll.
+- **Stamps** tracks eight collecting goals and all fourteen mythologies. Select a discovered mythology to see its entries.
 
-Find eight **Stamps** in the album. Collect rare finishes, discover new mythologies or complete Echo to earn them.
-
-The album, scores and favorites are local to your browser. Clearing site data removes them. Save a link to keep the exact roll outside the album.
+Clearing site data removes your album and favorites. Save a link to keep a roll outside the album.
 
 ## Development
 
 ```bash
 npm install
 npm run dev          # app at http://localhost:5173
-npm test             # genome determinism/variety + share links
+npm test             # genome, links, collection, fusions and frames
 npm run typecheck
 npm run build        # single-file build in dist/
+npm run review:play  # pack, feeding, fusion and album replay
+npm run review:pack  # use an isolated test profile, resets its album
 ```
 
 `/prototype.html` (dev server only) is the design review page: a 20-monster contact sheet, the rarity film / skin / wear applicator, a transition picker and a voice test. `npm run review:v5` and `npm run review:app` capture screenshots over Chrome DevTools (start Chrome with `--remote-debugging-port=9351`).
@@ -84,4 +83,4 @@ The designs are **Mythkin interpretations, not historical or religious authority
 
 ### Checking the summon experience
 
-With an isolated review browser and the dev server running, run `node tests/v5-switches.mjs`. Set `APP_URL` (default `http://127.0.0.1:5199/`) and `CDP_PORT` (default `9351`) to match the review session. The benchmark uses the development stage hook and reports preparation times separately from the animation. It exercises 100 switches, checks actor ownership and cache bounds, and samples geometry and shader counts. The app review also checks touch and keyboard tilt, card links, square format and reduced motion.
+With an isolated review browser and the dev server running, run `node tests/v5-switches.mjs`. Set `APP_URL` (default `http://127.0.0.1:5199/`) and `CDP_PORT` (default `9351`) to match the review session. The benchmark uses the development stage hook and reports preparation times separately from the animation. It exercises 100 switches, checks actor ownership and cache bounds, and samples geometry and shader counts. Use this same isolated profile for the play, pack and app reviews. The app review also checks touch and keyboard tilt, card links, square format and reduced motion.

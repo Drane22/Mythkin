@@ -4,35 +4,41 @@ import {send, evaluate, delay, shot, click, clickText, waitFor, APP, errors, soc
 const ready = () => waitFor('document.querySelector(".shrine")?.dataset.busy === "false" && !!document.querySelector(".identity")');
 try {
   await send('Page.enable');
+  await send('Page.navigate',{url:'about:blank'});
+  await waitFor('location.href === "about:blank"');
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width:390,height:844,deviceScaleFactor:1,mobile:true });
   await send('Page.navigate',{url: APP});
   await waitFor('!!document.querySelector(".shrine canvas") && document.querySelector(".shrine")?.dataset.busy === "false"');
   await click('.gift');
+  await waitFor('!!document.querySelector(".booster")');
+  if (await evaluate('!!document.querySelector(".rip-controls")')) await click('.rip-controls button:last-child');
   await waitFor('document.querySelectorAll(".draw").length === 3');
   await shot('pack');
-  const unopened = await evaluate('document.querySelectorAll(".draw[data-open=false]").length');
-  await click(unopened ? '.draw[data-open=false]' : '.draw');
+  await click('.draw');
   await ready();
   await delay(850);
-  const url = await evaluate('location.search');
   await shot('find');
-  await click('.echo-button');
-  await waitFor('!!document.querySelector(".echo")');
-  await shot('echo');
-  await evaluate(`window.notesPlayed=[];
-    new MutationObserver(changes => changes.forEach(c => {
-      if (c.target.dataset.lit === 'true' && c.target.tagName === 'BUTTON')
-        window.notesPlayed.push([...c.target.parentNode.children].indexOf(c.target))
-    })).observe(document.querySelector('.notes'),{subtree:true,attributes:true,attributeFilter:['data-lit']})`);
-  await clickText('Start');
-  await waitFor('document.querySelector(".echo h3")?.textContent === "Your turn"');
-  const notes = await evaluate('window.notesPlayed.slice()');
-  assert.equal(notes.length,2);
-  for (const n of notes) { await click('.notes button:nth-child('+(n+1)+')'); await delay(120); }
-  await waitFor('document.querySelector(".echo-score")?.textContent.includes("Best 1 / 8") || document.querySelector(".echo-score")?.textContent.includes("Round 2")');
-  await click('.echo .px-icon');
-  await click('.tools .book-link:nth-child(2)');
+  await click('.feed');
+  assert.ok(await evaluate('document.querySelector(".feed").disabled'));
+  await delay(350);
+  await shot('feed');
+  await waitFor('!!document.querySelector(".feed:enabled")');
+  await clickText('Fuse');
+  await waitFor('!!document.querySelector(".fusion")');
+  await evaluate('document.querySelector(".fusion input").focus()');
+  await send('Input.insertText',{text:'Pippin'});
+  await shot('fusion');
+  await click('.fusion .hot');
+  await ready();
+  await delay(750);
+  const url = await evaluate('location.search');
+  assert.ok(url.includes('mix='));
+  assert.ok(await evaluate('document.querySelector(".plate-name").textContent.includes("PIPPIN")'));
+  await shot('hybrid');
+  if (!await evaluate('document.querySelector(".favorite").ariaPressed === "true"')) await click('.favorite');
+  await waitFor('document.querySelector(".favorite").ariaPressed === "true"');
+  await click('.album-link');
   await waitFor('!!document.querySelector(".recall")');
   await shot('album');
   await clickText('Stamps');
@@ -40,20 +46,20 @@ try {
   await shot('stamps');
   await click('.book-tabs button:nth-child(2)');
   await waitFor('!!document.querySelector(".star")');
-  if (!await evaluate('document.querySelector(".star").ariaPressed === "true"')) await click('.star');
+  assert.equal(await evaluate('document.querySelector(".star").ariaPressed'),"true");
   await click('.library .px-icon');
   await send('Page.navigate',{url:APP});
   await waitFor('!!document.querySelector(".shrine canvas") && !!document.querySelector(".hero") && document.querySelector(".shrine").dataset.busy === "false"');
   await click('.tools .book-link:nth-child(2)');
   await waitFor('!!document.querySelector(".star")');
   assert.equal(await evaluate('document.querySelector(".star").ariaPressed'),'true');
-  assert.ok(await evaluate('document.querySelector(".recall small:last-child").textContent.includes("1")'));
+  assert.ok(await evaluate('document.querySelector(".recall small:last-child").textContent.includes("Fusion")'));
   await click('.recall');
   await ready();
   assert.equal(await evaluate('location.search'),url);
   await click('.gift');
   await waitFor('!!document.querySelector(".draw[data-open=true]")');
-  assert.equal(await evaluate('document.querySelectorAll(".draw[data-open=false]").length'), Math.max(0, unopened-1));
+  assert.equal(await evaluate('document.querySelectorAll(".draw[data-open=true]").length'), 3);
   assert.deepEqual(errors,[]);
-  console.log('Daily pack, echo round, favorite, persisted score and replay passed.');
+  console.log('Daily pack, feeding, fusion, favorite, persistence and replay passed.');
 } finally { socket.close(); }

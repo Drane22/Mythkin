@@ -1,6 +1,8 @@
 import QRCode from 'qrcode';
 import { MYTHOS } from '../v5/mythos';
 import type { Genome, Rarity } from '../v5/types';
+import type { Frame } from './print';
+import { displayName } from './links';
 
 export type CardFormat = 'portrait' | 'square';
 export const CARD_FORMATS: { id: CardFormat; label: string; w: number; h: number }[] = [
@@ -16,7 +18,71 @@ export const RARITY_INK: Record<Rarity, string> = {
 const FONT = '"Silkscreen", ui-monospace, monospace';
 const BG = '#07060a';
 
-export interface CardInput { genome: Genome; art: HTMLCanvasElement; url: string }
+export interface CardInput { genome: Genome; art: HTMLCanvasElement; url: string; frame?: Frame; subjectHeight?: number }
+
+// The same tiny block prints serve as studio swatches and ornaments on the export.
+export const FRAMES = {
+  classic: {
+    label: 'Classic', base: '#141422', colors: ['#fff9dc', '#ffc96d', '#bc813e', '#f9e19e'],
+    stamp: [
+      '.....1.....', '....112....', '...11.22...', '..11...22..', '.11..1..22.',
+      '11..112..22', '.42..2..23.', '..42...23..', '...42.23...', '....423....', '.....3.....',
+    ],
+  },
+  bloom: {
+    label: 'Bloom', base: '#103835', colors: ['#ffecac', '#ff9fbe', '#ea5789', '#70f2af'],
+    stamp: [
+      '....222....', '.22.122.22.', '.122222222.', '..2211123..', '..2211123..',
+      '.222111223.', '.23.223.33.', '....233..44', '44...4..44.', '.44..4.44..', '...4444....',
+    ],
+  },
+  ember: {
+    label: 'Ember', base: '#45172a', colors: ['#fff9af', '#ffad3a', '#ff583e', '#ff7e70'],
+    stamp: [
+      '....4......', '....34.....', '....334..4.', '..433234.3.', '..33223333.',
+      '.3322232334', '.3322122233', '.3222112233', '.322111223.', '..3211123..', '...32223...',
+    ],
+  },
+  astral: {
+    label: 'Astral', base: '#231952', colors: ['#fff4be', '#e9acff', '#9d77ff', '#71f5ff'],
+    stamp: [
+      '.....4.....', '.....4.....', '..3.414.3..', '....414....', '..4411144..',
+      '44111111144', '..2211122..', '....212....', '..4.212.4..', '.....2.....', '.....3.....',
+    ],
+  },
+};
+
+function decorate(ctx: CanvasRenderingContext2D, frame: Frame, x: number, y: number, w: number, h: number) {
+  const { colors, stamp, base } = FRAMES[frame];
+  const seal = (cx: number, cy: number, scale: number) => {
+    const px = (col: number, row: number) => ctx.fillRect(cx + scale * (col - 5), cy + scale * (row - 5), scale, scale);
+    // Dark keyline keeps the sprite legible even on bright skies.
+    ctx.fillStyle = base;
+    stamp.forEach((line, j) => [...line].forEach((c, i) => {
+      if (c !== '.') { px(i, j - 1); px(i, j + 1); px(i - 1, j); px(i + 1, j); }
+    }));
+    stamp.forEach((line, j) => [...line].forEach((c, i) => {
+      if (c !== '.') { ctx.fillStyle = colors[Number(c) - 1]; px(i, j); }
+    }));
+  };
+  // Insets follow the art window for both formats. Keep the centre clear for the creature.
+  for (const sx of [-1, 1]) {
+    const edge = sx === 1 ? x : x + w;
+    for (const sy of [-1, 1]) {
+      const rim = sy === 1 ? y : y + h;
+      for (let i = 0; i < 5; i++) {
+        const distance = 78 + i * 24, size = 17 - 2 * i;
+        ctx.fillStyle = colors[i % 4];
+        ctx.fillRect(edge + sx * distance - size / 2, rim - size / 2, size, size);
+        ctx.fillRect(edge - size / 2, rim + sy * distance - size / 2, size, size);
+      }
+      seal(edge + sx * 9 - 5, rim + sy * 9 - 5, 10);
+      seal(edge + sx * 105 - 2, rim + sy * 60 - 2, 4);
+      seal(edge + sx * 45 - 1, rim + sy * 135 - 1, 2);
+    }
+    seal(edge - 3, y + h / 2 - 3, 6);
+  }
+}
 
 /** Stepped pixel border: a thick frame with notched corners, like a sprite window. */
 function pixelFrame(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, px: number, fill: string | CanvasGradient) {
@@ -48,7 +114,7 @@ export function traitLine(g: Genome): string {
   return bits.filter(Boolean).join(' · ').toUpperCase();
 }
 
-export async function renderCard({ genome: g, art, url }: CardInput, format: CardFormat): Promise<HTMLCanvasElement> {
+export async function renderCard({ genome: g, art, url, frame = 'classic', subjectHeight }: CardInput, format: CardFormat): Promise<HTMLCanvasElement> {
   try { await document.fonts.load(`700 40px ${FONT}`); } catch { /* falls back to monospace */ }
   const { w, h } = CARD_FORMATS.find((f) => f.id === format)!;
   const canvas = document.createElement('canvas');
@@ -63,36 +129,56 @@ export async function renderCard({ genome: g, art, url }: CardInput, format: Car
   // A metallic bevel remains visible on the still PNG as well as in the tilt viewer.
   const metal = ctx.createLinearGradient(0, 0, w, h);
   const tone = RARITY_INK[g.rarity];
-  const bands = g.rarity === 'MYTHIC' || g.shiny
+  const { base, colors } = FRAMES[frame];
+  const [light, bright, shade, accent] = colors;
+  const bands = frame !== 'classic'
+    ? [light, bright, shade, accent, light, bright, shade, accent]
+    : g.rarity === 'MYTHIC' || g.shiny
     ? ['#ea87ca', '#fff4ac', '#7efaff', '#b790ff', '#fff', '#a5ffbc', '#ff8cda']
     : [tone, '#ffffff', tone, '#342c43', tone, '#fff', tone];
   bands.forEach((c, i) => metal.addColorStop(i / (bands.length - 1), c));
   ctx.fillStyle = metal;
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#110f1c';
+  const stock = ctx.createLinearGradient(0, h * .6, w, h);
+  stock.addColorStop(0, BG);
+  stock.addColorStop(.52, base);
+  stock.addColorStop(1, BG);
+  ctx.fillStyle = stock;
   ctx.fillRect(14, 14, w-28, h-28);
   pixelFrame(ctx, M, M, w - 2 * M, h - 2 * M, P, metal);
   pixelFrame(ctx, M + P * 2, M + P * 2, w - 2 * M - P * 4, h - 2 * M - P * 4, P / 2, '#ffffff18');
 
-  // Art window: the live pixel frame scaled by a whole number so pixels stay square.
-  const footer = format === 'square' ? 250 : 300;
+  // Crop to the art window with nearest-neighbor sampling.
+  const footer = format === 'square' ? 292 : 326;
   const ax = M + P * 3, ay = M + P * 3, aw = w - 2 * ax, ah = h - ay - footer;
-  const k = Math.max(1, Math.ceil(Math.max(aw / art.width, ah / art.height)));
-  const dw = art.width * k, dh = art.height * k;
+  const desired = subjectHeight ? ah * .65 / (subjectHeight * art.height) : aw / art.width;
+  const k = Math.max(ah / art.height, aw * .78 / art.width, desired);
+  const dw = Math.round(art.width * k), dh = Math.round(art.height * k);
   ctx.save();
   ctx.beginPath(); ctx.rect(ax, ay, aw, ah); ctx.clip();
   const center = Number(art.dataset.center ?? 0.5);
   const offset = Math.min(0, Math.max(ah - dh, ah * 0.48 - dh * center));
-  ctx.drawImage(art, Math.round(ax + (aw - dw) / 2), Math.round(ay + offset), dw, dh);
+  const left = Math.round(ax + (aw - dw) / 2), top = Math.round(ay + offset);
+  ctx.drawImage(art, left, top, dw, dh);
+  // A narrow phone can have less scenery than the square print needs. Reflect only the
+  // outermost backdrop on each side, keeping the monster intact and at the same scale.
+  if (dw < aw) {
+    ctx.save();
+    ctx.scale(-1, 1);
+    ctx.drawImage(art, -left, top, dw, dh);
+    ctx.drawImage(art, -left - 2 * dw, top, dw, dh);
+    ctx.restore();
+  }
   const gloss = ctx.createLinearGradient(ax, ay, ax + aw, ay + ah);
-  gloss.addColorStop(0, tone + '36');
+  gloss.addColorStop(0, frame === 'classic' ? tone + '36' : accent + 'a0');
   gloss.addColorStop(.28, '#ffffff00');
   gloss.addColorStop(.7, '#ffffff00');
-  gloss.addColorStop(1, tone + '30');
+  gloss.addColorStop(1, frame === 'classic' ? tone + '30' : shade + 'a0');
   ctx.fillStyle = gloss;
   ctx.fillRect(ax, ay, aw, ah);
   ctx.restore();
-  pixelFrame(ctx, ax - P / 2, ay - P / 2, aw + P, ah + P, P / 2, ink);
+  pixelFrame(ctx, ax - P / 2, ay - P / 2, aw + P, ah + P, P / 2, frame === 'classic' ? ink : metal);
+  if (frame !== 'classic') decorate(ctx, frame, ax, ay, aw, ah);
 
   // Rarity banner across the bottom of the art.
   const label = `${g.rarity}${g.shiny ? ' ✦' : ''}`;
@@ -107,24 +193,26 @@ export async function renderCard({ genome: g, art, url }: CardInput, format: Car
   // Name, mythology, traits, QR.
   const qr = document.createElement('canvas');
   await QRCode.toCanvas(qr, url, { margin: 4, scale: 4, color: { dark: '#07060aff', light: '#e8e2d4ff' } });
-  const qs = footer - 110;
-  const qx = w - ax - qs, qy = h - M - P * 3 - qs - 18;
+  const qs = footer - 144;
+  const qx = w - ax - qs - 20, qy = h - footer + 36;
   ctx.drawImage(qr, qx, qy, qs, qs);
 
-  const tx = ax, tw = qx - tx - 32;
+  const tx = ax + 22, tw = qx - tx - 32;
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#efe8da';
-  const size = fitText(ctx, g.name.toUpperCase(), tw, format === 'square' ? 56 : 78);
-  ctx.fillText(g.name.toUpperCase(), tx, ay + ah + 54 + size * 0.75);
+  const size = format === 'square' ? 58 : 78;
+  const title = displayName(g).toUpperCase();
+  fitText(ctx, title, tw, size);
+  ctx.fillText(title, tx, ay + ah + 56 + size * 0.75, tw);
   ctx.font = `400 30px ${FONT}`;
   ctx.fillStyle = typeof ink === 'string' ? ink : '#ffd76a';
-  ctx.fillText(`${MYTHOS[g.mythology].label} MYTH`, tx, ay + ah + 72 + size * 0.75 + 36);
-  ctx.fillStyle = '#9a94a8';
-  fitText(ctx, traitLine(g), tw, 22, 400);
-  ctx.fillText(traitLine(g), tx, ay + ah + 72 + size * 0.75 + 80);
+  ctx.fillText(`${MYTHOS[g.mythology].label} MYTH`, tx, h - 139);
+  ctx.fillStyle = '#d4cfdf';
+  fitText(ctx, traitLine(g), tw, 24, 400);
+  ctx.fillText(traitLine(g), tx, h - 96);
   ctx.font = `400 18px ${FONT}`;
-  ctx.fillStyle = '#6c6779';
-  ctx.textAlign = 'right';
-  ctx.fillText('MYTHKIN', qx + qs, qy + qs + 26);
+  ctx.fillStyle = '#ccc3d6';
+  ctx.textAlign = 'center';
+  ctx.fillText('MYTHKIN', qx + qs / 2, qy + qs + 26);
   return canvas;
 }

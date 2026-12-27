@@ -10,10 +10,13 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node tests/v5-genome.mjs && node tests/v5-links.mjs",
+    "review:pack": "node tests/booster-review.mjs",
     "review:v5": "node tests/v5-review.mjs",
+    "review:play": "node tests/v5-play.mjs",
     "review:app": "node tests/v5-app-review.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/nunito-sans": "^6.0.0",
     "@fontsource/silkscreen": "^5.3.1",
     "qrcode": "^1.5.4",
     "react": "19.2.6",

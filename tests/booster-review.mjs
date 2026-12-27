@@ -1,0 +1,84 @@
+// Run on a disposable review profile. This resets its Mythkin album.
+import assert from 'node:assert/strict';
+import {send, evaluate, delay, shot, click, waitFor, APP, errors, socket} from './review-client.mjs';
+const ready = ()=>waitFor('!!document.querySelector(".gift:enabled")');
+const size = (width,height)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<800});
+const swipe = async (dir,tear=false)=>{
+  const {x,y,w}=await evaluate(`(()=>{const r=document.querySelector('.rip-surface').getBoundingClientRect();return {x:r.x+r.width*(${dir}>0?.2:.8),y:r.y+r.height*${tear?.09:.5},w:r.width}})()`);
+  const touch=(type,delta)=>send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+delta*dir*w,y}]});
+  await touch('touchStart',0);
+  await touch('touchMove',.16);
+  await touch('touchMove',.46);
+  if(tear) await shot('tear');
+  await touch('touchEnd',0);
+};
+try {
+  await send('Page.enable');
+  await send('Page.navigate',{url:'about:blank'});
+  await waitFor('location.href==="about:blank"');
+  await send('Runtime.enable');
+  await size(390,844);
+  await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await send('Page.navigate',{url:APP});
+  await ready();
+  await evaluate("localStorage.removeItem('mythkin:v5:album')");
+  await send('Page.navigate',{url:'about:blank'});
+  await waitFor('location.href==="about:blank"');
+  await send('Page.navigate',{url:APP});
+  await ready();
+  await click('.gift');
+  await waitFor('!!document.querySelector(".rip-tab")');
+  await click('.rip-heading button');
+  await shot('fresh');
+  await swipe(1,true);
+  await waitFor('!!document.querySelector(".rip-arrive img")');
+  await delay(550);
+  await shot('first');
+  await swipe(-1);
+  await waitFor('document.querySelector(".rip-caption")?.textContent.includes("2/3")');
+  await swipe(1);
+  await waitFor('!!document.querySelector(".rip-seal")');
+  await shot('sealed-third');
+  const rect=await evaluate('document.querySelector(".rip-seal").getBoundingClientRect().toJSON()');
+  for(const [i,[x,y]] of [[.12,.23],[.88,.23],[.12,.51],[.88,.51],[.12,.78],[.88,.78]].entries()){
+    await send('Input.dispatchTouchEvent',{type:i?'touchMove':'touchStart',touchPoints:[{x:rect.left+rect.width*x,y:rect.top+rect.height*y}]});
+    if(i===1) await shot('scratched');
+  }
+  await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await waitFor('!document.querySelector(".rip-seal")');
+  await waitFor('document.querySelector(".rip-caption")?.textContent.includes("3/3")');
+  await delay(650);
+  await shot('last');
+  await click('.rip-surface');
+  await waitFor('document.querySelectorAll(".draw img").length===3');
+  const names = ()=>evaluate('[...document.querySelectorAll(".draw strong")].map(b=>b.textContent)');
+  const daily=await names();
+  await delay(500);
+  await shot('all');
+  await click('.more-pack');
+  await size(320,568);
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await delay(400);
+  await shot('small');
+  assert.ok(await evaluate('document.querySelector(".rip-controls").getBoundingClientRect().bottom<=innerHeight'));
+  await click('.rip-controls button:last-child');
+  await waitFor('document.querySelectorAll(".draw img").length===3');
+  assert.notDeepEqual(await names(),daily);
+  assert.equal(await evaluate('document.querySelector(".draw .rip-face").getAnimations().length'),0);
+  await size(1280,800);
+  await click('.more-pack');
+  await delay(250);
+  await shot('desktop');
+  await click('.library .px-icon');
+  await click('.gift');
+  await waitFor('document.querySelectorAll(".draw img").length===3');
+  assert.deepEqual(await names(),daily);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('mythkin:v5:album')).length"),6);
+  await click('.draw');
+  await waitFor('!!document.querySelector(".identity") && document.querySelector(".shrine").dataset.busy==="false"');
+  assert.deepEqual(errors,[]);
+  console.log('Touch rip, swipes, new pack, quick open, album, reduced motion and summon passed.');
+} finally {
+  await send('Emulation.setEmulatedMedia',{features:[]});
+  socket.close();
+}

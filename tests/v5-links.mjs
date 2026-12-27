@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 
 const dir = mkdtempSync(join(tmpdir(), 'v5-links-'));
 const out = join(dir, 'links.mjs');
-await build({ stdin: { contents: "export * from './src/app/links.ts'; export * from './src/app/recent.ts'; export * from './src/app/album.ts'; export * from './src/app/lore.ts'; export * from './src/app/print.ts'; export * from './src/app/stamps.ts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
+await build({ stdin: { contents: "export * from './src/app/links.ts'; export * from './src/app/recent.ts'; export * from './src/app/album.ts'; export * from './src/app/lore.ts'; export * from './src/app/print.ts'; export * from './src/app/stamps.ts'; export * from './src/app/fuse.ts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
 
 const store = new Map();
 let href = 'https://example.test/mythkin/?debug=1#x';
@@ -17,7 +17,7 @@ globalThis.window = {
   history: { replaceState: (_s, _t, url) => { href = url; } },
 };
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-const { shareUrl, readShareUrl, setShareUrl, loadRecent, pushRecent, dayKey, pack, idOf, collect, saveAlbum, loadAlbum, lore, printUrl, readPrint, stamps } = await import(pathToFileURL(out).href);
+const { shareUrl, readShareUrl, setShareUrl, loadRecent, pushRecent, dayKey, pack, idOf, collect, saveAlbum, loadAlbum, lore, printUrl, readPrint, stamps, summonGenome } = await import(pathToFileURL(out).href);
 rmSync(dir, { recursive: true, force: true });
 
 // Links carry the normalised name and salt only, and read back exactly.
@@ -97,5 +97,37 @@ console.log('Card pose links ok');
 assert.ok(stamps([]).every(a => a.score === 0));
 const five = Array.from({length:5},(_,salt) => ({...sample,salt, best:8, shiny:true}));
 assert.deepEqual(stamps(five).filter(a=>a.score >= a.goal).map(a=>a.title),
-  ['First steps','Many faces','In tune','Stargazer','Maestro']);
+  ['First steps','Many faces','Stargazer']);
 console.log('Album stamps ok');
+
+assert.deepEqual(stamps(five.map(f => ({ ...f, favorite:true }))).find(a => a.title === 'Inner circle').score, 5);
+assert.equal(stamps(Array(25).fill(sample)).find(a => a.title === 'Curator').score, 25);
+const original = {name:'mira',salt:2};
+const donor = {name:'kai',salt:4};
+const recipe = {...original, donor};
+const hybrid = summonGenome(recipe);
+assert.deepEqual(hybrid.palette, summonGenome(donor).palette);
+assert.deepEqual(hybrid.head, summonGenome(original).head);
+assert.notEqual(hybrid.seed, summonGenome(original).seed);
+setShareUrl(recipe);
+assert.deepEqual(readShareUrl(), recipe);
+assert.deepEqual(summonGenome(readShareUrl()), hybrid);
+const mixed = collect(collect([],summonGenome(original)), hybrid);
+mixed[0].favorite = true;
+assert.ok(saveAlbum(mixed));
+assert.equal(loadAlbum().length,2);
+assert.deepEqual(summonGenome(loadAlbum()[0]), hybrid);
+assert.ok(loadAlbum()[0].favorite && !loadAlbum()[1].favorite);
+pushRecent(original);
+pushRecent(recipe);
+assert.deepEqual(loadRecent().slice(0,2), [recipe, original]);
+for (const frame of ['bloom','ember','astral']) {
+  const print = {pose:'Cheer', angle:30, format:'portrait', frame};
+  href = printUrl(shareUrl(recipe), print);
+  assert.deepEqual(readPrint(new URL(href).search), print);
+  assert.deepEqual(readShareUrl(), recipe);
+}
+assert.equal(readPrint('?frame=bogus').frame,undefined);
+href = shareUrl(recipe).replace('mr=4','mr=-4');
+assert.equal(readShareUrl(), null);
+console.log('Fusions and card frames round-trip');

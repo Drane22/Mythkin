@@ -1,7 +1,7 @@
-import { stream, normalizeName } from '../v5/rng';
+import { stream } from '../v5/rng';
 import type { Genome, Rarity } from '../v5/types';
 import { GIVEN_NAMES } from './names';
-import type { Summon } from './links';
+import { type Summon, validRoll, summonKey } from './links';
 import { RARITIES } from '../v5/types';
 import { MYTHOS } from '../v5/mythos';
 
@@ -15,7 +15,7 @@ export interface Find extends Summon {
 }
 
 const KEY = 'mythkin:v5:album';
-export const idOf = (s: Summon) => normalizeName(s.name) + ':' + s.salt;
+export const idOf = summonKey;
 export function dayKey(date = new Date()) {
   return [date.getFullYear(), date.getMonth()+1, date.getDate()].join('-');
 }
@@ -32,8 +32,7 @@ export function pack(day: string): Summon[] {
 export function loadAlbum(): Find[] {
   try {
     const data = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    if (Array.isArray(data)) return data.filter(f => f && typeof f.name === 'string' &&
-      Number.isInteger(f.salt) && f.salt >= 0 && f.salt <= 9999 && RARITIES.includes(f.rarity) &&
+    if (Array.isArray(data)) return data.filter(f => validRoll(f) && (!f.donor || validRoll(f.donor)) && RARITIES.includes(f.rarity) &&
       Object.hasOwnProperty.call(MYTHOS, f.mythology) && typeof f.favorite === 'boolean' &&
       Number.isInteger(f.best) && (!f.portrait || /^data:image\/(webp|png);base64,/.test(f.portrait)));
   } catch { /* Storage may be unavailable in a private window. */ }
@@ -57,7 +56,7 @@ export function collect(album: Find[], g: Genome, portrait?: string) {
   const key = idOf(g);
   const old = album.find(f => idOf(f) === key);
   const { name, salt, rarity, mythology, shiny } = g;
-  const entry: Find = { name, salt, rarity, mythology, shiny, favorite: old?.favorite ?? false,
+  const entry: Find = { name, salt, ...(g.donor && { donor: g.donor }), rarity, mythology, shiny, favorite: old?.favorite ?? false,
     best: old?.best ?? 0, portrait: portrait ?? old?.portrait };
   return [entry, ...album.filter(f => idOf(f) !== key)];
 }

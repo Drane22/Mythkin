@@ -1,13 +1,17 @@
 import { readPrint, type Print } from './app/print';
-import { Echo } from './app/Echo';
+import { Fusion } from './app/Fusion';
+import { summonGenome } from './app/fuse';
+import { mascot } from './app/mascot';
+import { Icon } from './app/Icon';
+import { normalizeName } from './v5/rng';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { readShareUrl, setShareUrl, shareUrl, type Summon } from './app/links';
+import { displayName, readShareUrl, setShareUrl, shareUrl, type Summon } from './app/links';
 import { generateRandomName } from './app/names';
 import { loadRecent, pushRecent } from './app/recent';
 import { RarityReveal } from './app/RarityReveal';
 import { Ritual } from './app/Ritual';
 import { ShareSheet } from './app/ShareSheet';
-import { generateGenome, TIER_ODDS } from './v5/genome';
+import { TIER_ODDS } from './v5/genome';
 import { MYTHOS } from './v5/mythos';
 import { Stage } from './v5/stage';
 import type { Genome, Rarity } from './v5/types';
@@ -23,12 +27,13 @@ export default function App() {
   const dock = useRef<HTMLElement>(null);
   const stage = useRef<Stage | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const timers = useRef<number[]>([]);
+  const toastTimer = useRef<number>(0);
   const openCard = useRef(new URLSearchParams(location.search).get('card') === '1' && readShareUrl()
     ? readPrint(location.search) : null);
   const pending = useRef(false);
   const [busy, setBusy] = useState(true);
-  const [echo, setEcho] = useState('');
+  const [feeding, setFeeding] = useState(false);
+  const [fusion, setFusion] = useState(false);
   const [book, setBook] = useState<'daily' | 'album' | null>(null);
   const [album, setAlbum] = useState(loadAlbum);
   const [current, setCurrent] = useState<Summon | null>(null);
@@ -46,10 +51,10 @@ export default function App() {
   const [toast, setToast] = useState('');
 
 
-  const later = (ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); };
   const say = useCallback((m: string) => {
     setToast(m);
-    later(2200, () => setToast((t) => (t === m ? '' : t)));
+    clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2200);
   }, []);
 
   useEffect(() => {
@@ -76,20 +81,20 @@ export default function App() {
     pending.current = true;
     setBusy(true);
     setFx(null);
-    const g = generateGenome(s.name, s.salt);
+    const g = how === 'instant' ? mascot() : summonGenome(s);
     const ceremonial = how === 'ritual';
     const browsing = how === 'browse';
     try {
       if (how !== 'instant') {
-        if (ceremonial && !st.reduced) setRitual({ name: s.name, rarity: g.rarity, key: Date.now() });
+        if (ceremonial && !st.reduced) setRitual({ name: displayName(s), rarity: g.rarity, key: Date.now() });
         st.voice.summon(g, !ceremonial);
       }
       const duration = how === 'instant' || st.reduced ? 0 : browsing ? 0.32 : ceremonial ? 0.62 : 0.48;
       await st.present(g, duration, ceremonial && !st.reduced ? 650 : 0, direction, () => setRitual(null));
       if (st !== stage.current) return;
       setGenome(g);
-      setCurrent(s);
-      if (record) setRecent(pushRecent({name:s.name, salt:s.salt}));
+      setCurrent(how === 'instant' ? null : s);
+      if (record) setRecent(pushRecent(s));
       if (how !== 'instant') setAlbum(all => collect(all, g));
       if (record || browsing) setShareUrl(s);
       setReveal(r => r + 1);
@@ -113,17 +118,19 @@ export default function App() {
   useEffect(() => {
     const st = new Stage(host.current!);
     stage.current = st;
+    st.onFeeding = setFeeding;
     if (import.meta.env.DEV) (window as unknown as { __stage: Stage }).__stage = st; // profiling hook
     st.start();
     const shared = readShareUrl();
     if (shared) { setIntro(false); present(shared, 'ritual'); }
-    else present({ name: generateRandomName(), salt: 0 }, 'instant', false);
-    return () => { timers.current.forEach(clearTimeout); pending.current = false; st.dispose(); stage.current = null; };
+    else present({ name: 'Pip', salt: 0 }, 'instant', false);
+    return () => { clearTimeout(toastTimer.current); pending.current = false; st.dispose(); stage.current = null; };
   }, [present]);
 
   const summon = (raw: string) => {
     const name = raw.trim();
-    if (!name) { input.current?.focus(); return; }
+    if (!normalizeName(name)) { say('Enter a name with letters or numbers.'); input.current?.focus(); return; }
+    if (pending.current) return;
     setIntro(false);
     setText('');
     input.current?.blur();
@@ -131,7 +138,7 @@ export default function App() {
   };
 
   // Browsing walks the recent list (newest first): › goes older, ‹ goes newer.
-  const at = current ? recent.findIndex((r) => r.name.toLowerCase() === current.name.toLowerCase() && r.salt === current.salt) : -1;
+  const at = current ? recent.findIndex((r) => idOf(r) === idOf(current)) : -1;
   const canOlder = at < recent.length - 1 && recent.length > 0;
   const canNewer = at > 0;
   const browse = useCallback((dir: 1 | -1) => {
@@ -145,13 +152,13 @@ export default function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (echo || book || sheet || t.closest('input, textarea, canvas, [role="dialog"]')) return;
+      if (fusion || book || sheet || t.closest('input, textarea, canvas, [role="dialog"]')) return;
       if (e.key === 'ArrowRight') browse(1);
       if (e.key === 'ArrowLeft') browse(-1);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [browse, sheet, book, echo]);
+  }, [browse, sheet, book, fusion]);
 
   // Swipe on the name plate (the stage itself is for spinning and poking).
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -188,10 +195,10 @@ export default function App() {
   // The share sheet covers the stage: stop rendering underneath it.
   useEffect(() => {
     const st = stage.current;
-    if (!st || (!sheet && !book && !echo)) return;
+    if (!st || (!sheet && !book && !fusion)) return;
     st.stop();
     return () => st.start();
-  }, [sheet, book, echo]);
+  }, [sheet, book, fusion]);
 
   useEffect(() => {
     if (!genome || busy || !openCard.current || !stage.current) return;
@@ -213,6 +220,12 @@ export default function App() {
 
   const entry = genome && album.find(f => idOf(f) === idOf(genome));
   const myth = genome ? MYTHOS[genome.mythology] : null;
+  const title = genome ? displayName(genome).toUpperCase() : '';
+  const roll = genome?.salt ? ' #' + (genome.salt + 1) : '';
+  const partnerRoll = genome?.donor?.salt ? ' + #' + (genome.donor.salt + 1) : '';
+  // Silkscreen characters are roughly 0.8em wide. Reserve space for both roll numbers.
+  const titleWidth = title.length + (roll.length + partnerRoll.length) * .6;
+
 
   return (
     <div className="shrine" data-intro={intro} data-busy={busy} data-charging={!!ritual}
@@ -229,31 +242,43 @@ export default function App() {
       )}
 
       <header className="top">
-        <button className="brand" disabled={busy} onClick={() => { setIntro(true); input.current?.focus(); }} aria-label="Mythkin, summon a new name">
-          <span aria-hidden="true">◆</span> MYTHKIN
+        <button className="brand" disabled={busy} onClick={() => {
+          setIntro(true);
+          setFx(null);
+          setShareUrl(null);
+          input.current?.focus();
+        }} aria-label="Mythkin, summon a new name">
+          <Icon name="monster"/> Mythkin
         </button>
         <div className="tools">
-          <button className="book-link gift" disabled={busy} onClick={() => setBook('daily')}>Daily pack</button>
-          <button className="book-link" disabled={busy} onClick={() => setBook('album')}>Album</button>
-        <button className="px-icon" onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Sound on' : 'Sound off'} title="Sound">
-          {sound ? '♪' : '♪̸'}
-        </button>
+          <button className="book-link gift" disabled={busy} onClick={() => setBook('daily')}>
+            <Icon name="pack"/> Daily pack
+          </button>
+          <button className="book-link album-link" disabled={busy} onClick={() => setBook('album')}>
+            <Icon name="album"/> Album
+          </button>
+          <button className="px-icon" onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Sound on' : 'Sound off'} title="Sound">
+            <Icon name={sound ? 'sound' : 'muted'}/>
+          </button>
         </div>
       </header>
 
       {intro && (
         <section className="hero">
-          <h1>WHAT MONSTER<br />HIDES IN YOUR NAME?</h1>
-          <p>Type a name. One creature belongs to it, forever. Names never leave your device.</p>
+          <h1>What monster<br/>hides in <em>your name?</em></h1>
+          <p>Every name summons a unique creature.</p>
         </section>
       )}
 
       {genome && !intro && (
         <section className="identity" key={reveal} aria-live="polite">
-          <div className="plate-name">{genome.name.toUpperCase()}{current?.salt ? <small> #{current.salt + 1}</small> : null}</div>
-          <div className="plate-myth">{myth?.label} MYTH</div>
+          <div className="plate-name" title={title} style={{ fontSize: 'clamp(15px, ' + (110 / Math.max(1, titleWidth)) + 'cqw, var(--name-size))' }}>
+            {title}<small>{roll || (partnerRoll ? ' #1' : '')}{partnerRoll}</small>
+          </div>
+          <div className="plate-myth">{myth?.label} {genome.donor ? 'fusion' : 'myth'} <span>✦</span> {genome.temperament}</div>
         </section>
       )}
+
       <footer ref={dock} className="dock">
         {genome && !intro && (
           <div className="plate" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
@@ -268,42 +293,51 @@ export default function App() {
           </div>
         )}
 
-        <form className="summon" onSubmit={(e) => { e.preventDefault(); summon(text); }} autoComplete="off">
-          <input
-            ref={input}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={40}
-            spellCheck={false}
-            placeholder="TYPE A NAME…"
-            aria-label="Name to summon"
-            disabled={busy && !intro}
-          />
-          <button className="px-btn hot" type="submit" disabled={busy || !text.trim()}>SUMMON</button>
-          <button className="px-icon dice" type="button" onClick={() => summon(generateRandomName())} disabled={busy} aria-label="Summon a random name" title="Random name">⚄</button>
-        </form>
-
         {genome && !intro && (
           <div className="actions">
-            <button className="px-btn" onClick={() => current && present({ name: current.name, salt: (current.salt + 1) % 10000 }, 'transition')} disabled={busy}>↻ REROLL</button>
-            <button className="px-btn echo-button" disabled={busy} onClick={() => {
-              if (stage.current) setEcho(entry?.portrait || portrait(stage.current.capture()));
-            }}>♫ Echo</button>
-            <button className="px-btn" onClick={openShare} disabled={busy}>⤴ SHARE</button>
+            <button className="px-btn feed" disabled={busy || feeding} onClick={() => stage.current?.feed()}>
+              <Icon name="feed"/>Feed
+            </button>
+            <button className="px-btn" onClick={() => setFusion(true)} disabled={busy}>
+              <Icon name="fuse"/>Fuse
+            </button>
+            <button className="px-btn" onClick={() => current && present({ ...current, salt: (current.salt + 1) % 10000 }, 'transition')} disabled={busy}>
+              <Icon name="reroll"/>Reroll
+            </button>
+            <button className="px-btn" onClick={openShare} disabled={busy}>
+              <Icon name="card"/>Share
+            </button>
+            <button className="px-icon favorite" aria-label="Favorite monster" aria-pressed={!!entry?.favorite}
+              disabled={busy || !entry} onClick={() => entry && favorite(entry)}>
+              <Icon name="star"/>
+            </button>
           </div>
         )}
-        <p className="hint">DRAG TO SPIN · TAP TO POKE{recent.length > 1 ? ' · SWIPE RARITY TO BROWSE' : ''}</p>
+        <form className="summon" onSubmit={e => { e.preventDefault(); summon(text); }} autoComplete="off">
+          <input ref={input} value={text} onChange={e => setText(e.target.value)}
+            maxLength={40} spellCheck={false} placeholder="Enter a name…" aria-label="Name to summon" disabled={busy && !intro}/>
+          <button className="px-icon dice" type="button" onClick={() => summon(generateRandomName())} disabled={busy} aria-label="Summon a random name" title="Random name">
+            <Icon name="dice"/>
+          </button>
+          <button className="px-btn hot" type="submit" disabled={busy}><Icon name="stars"/>Summon</button>
+        </form>
+        <p className="hint">Drag to spin <span>✦</span> Tap to poke{!intro && recent.length > 1 && <> <span>✦</span> Swipe rarity to browse</>}</p>
       </footer>
 
-      {echo && genome && stage.current && <Echo image={echo} genome={genome} best={entry?.best ?? 0}
-        voice={stage.current.voice} sound={sound} toggleSound={toggleSound} close={() => setEcho('')}
-        record={best => setAlbum(all => all.map(f => idOf(f) === idOf(genome) ? {...f, best} : f))} />}
-      {book && <Collection initial={book} album={album} toggle={favorite} close={() => setBook(null)}
+      {fusion && genome && <Fusion album={album} genome={genome} close={() => setFusion(false)}
+        fuse={donor => {
+          setFusion(false);
+          void present({ name: genome.name, salt: genome.salt, donor }, 'ritual');
+        }}/>}
+      {book && stage.current && <Collection initial={book} album={album} toggle={favorite} close={() => setBook(null)}
+        voice={stage.current.voice} sound={sound} toggleSound={toggleSound}
+        claim={cards => setAlbum(all => cards.reduce((list, { genome, image }) => collect(list, genome, image), all))}
+        savePortrait={(g,image) => setAlbum(all=>all.map(f=>idOf(f)===idOf(g) ? {...f,portrait:image} : f))}
         choose={(s, fresh) => {
           setBook(null);
           setIntro(false);
           setText('');
-          void present({name:s.name,salt:s.salt}, fresh ? 'ritual' : 'browse');
+          void present({name:s.name,salt:s.salt,donor:s.donor}, fresh ? 'ritual' : 'browse');
         }} />}
       {sheet && genome && current && stage.current && (
         <ShareSheet genome={genome} stage={stage.current} initial={sheet} url={shareUrl(current)} onClose={() => setSheet(null)} toast={say} />

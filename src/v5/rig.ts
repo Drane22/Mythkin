@@ -27,6 +27,8 @@ export interface Tentacle { joints: THREE.Object3D[]; rest: THREE.Euler[]; phase
 export interface LegRig { hip: THREE.Object3D; knee: THREE.Object3D | null; side: 1 | -1 }
 
 export interface MouthRig {
+  /** Bite point in head-local space. */
+  bite: THREE.Vector3;
   /** 1 = resting shape, 0 = shut, 2 = wide open. */
   setOpen(open: number): void;
   rest: number;

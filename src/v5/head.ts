@@ -509,7 +509,7 @@ function buildMouth(g: Genome, hs: HeadSurface, head: THREE.Group, r: Rng, _L: F
   };
   const rest = M.tongue > 0 ? Math.max(1.15, M.rest) : M.rest;
   setOpen(rest);
-  return { mouth: { setOpen, rest }, tongue, tongueDangles, jaw };
+  return { mouth: { setOpen, rest, bite: hs.point(0, p0) }, tongue, tongueDangles, jaw };
 }
 
 function buildBeak(g: Genome, hs: HeadSurface, head: THREE.Group): MouthBuild {
@@ -538,7 +538,8 @@ function buildBeak(g: Genome, hs: HeadSurface, head: THREE.Group): MouthBuild {
   jaw.add(chin);
   // Nostril dots on the upper beak.
   for (const sd of [-1, 1]) { const n = ellipsoid(0.012, 0.008, 0.01, mat(P.pupil), 6); n.position.set(sd * 0.03, 0.03, len * 0.3); root.add(n); }
-  return { mouth: { setOpen: (o) => { jaw.rotation.x = Math.max(0, o - 0.6) * 0.35; }, rest: 1 }, tongue: [], tongueDangles: [], jaw: chin };
+  const bite = new THREE.Vector3(0, -0.05, len * 0.75).applyQuaternion(root.quaternion).add(root.position);
+  return { mouth: { bite, setOpen: (o) => { jaw.rotation.x = Math.max(0, o - 0.6) * 0.35; }, rest: 1 }, tongue: [], tongueDangles: [], jaw: chin };
 }
 
 // ───────────────────────── ears, horns ─────────────────────────

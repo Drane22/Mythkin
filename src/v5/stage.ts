@@ -14,6 +14,7 @@ import { stream } from './rng';
 import { buildSky, type Sky } from './sky';
 import type { EffectKind, Genome } from './types';
 import { Voice } from './voice';
+import { Treat } from './treat';
 
 export type TransitionKind = 'dissolve' | 'poof' | 'ground' | 'portal' | 'whip' | 'mosaic' | 'arrival';
 export const TRANSITIONS: TransitionKind[] = ['dissolve', 'poof', 'ground', 'portal', 'whip', 'mosaic'];
@@ -163,6 +164,8 @@ export class Stage {
   readonly voice: Voice;
   readonly reduced: boolean;
   onPoke?: () => void;
+  onFeeding?: (active: boolean) => void;
+  private treat?: Treat;
 
   constructor(private container: HTMLElement, private opts: StageOptions = {}) {
     this.reduced = opts.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -240,7 +243,9 @@ export class Stage {
       const relief = await this.sculptor.prepare(actor.rig, g);
       if (!relief) return;
       next = this.makeLive(g, actor, relief);
-      if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+      // A disposable still preview can close while Three polls its shader programs.
+      // Let its single snapshot compile on draw, with no outstanding poll on teardown.
+      if (this.opts.interactive !== false && this.renderer.extensions.has('KHR_parallel_shader_compile')) {
         try { await this.renderer.compileAsync(next.group, this.camera, this.scene); }
         catch { /* Render normally when parallel compilation is unavailable. */ }
       }
@@ -284,6 +289,7 @@ export class Stage {
   }
 
   private activate(next: Live, transition?: TransitionKind) {
+    this.finishFeeding();
     if (this.trans) this.endTransition();
     this.scene.add(next.group);
     this.voice.setGenome(next.genome);
@@ -364,6 +370,7 @@ export class Stage {
     this.sculptor.dispose();
     this.field.dispose();
     this.voice.dispose();
+    this.treat?.dispose();
     for (const l of this.cache.values()) this.disposeLive(l);
     this.cache.clear();
     this.resizeObs.disconnect();
@@ -388,12 +395,38 @@ export class Stage {
 
   /** A copy of the current pixel frame at native low resolution (for cards). */
   capture(redraw = true): HTMLCanvasElement {
-    if (redraw) this.render();
+    if (this.treat?.group.visible) {
+      this.treat.group.visible = false;
+      try { this.render(); } finally { this.treat.group.visible = true; }
+    } else if (redraw) this.render();
     const c = document.createElement('canvas');
     c.dataset.center = String(this.focus()?.y ?? 0.5);
     c.width = this.canvas.width; c.height = this.canvas.height;
     c.getContext('2d')!.drawImage(this.canvas, 0, 0);
     return c;
+  }
+
+  /** Crop a transparent pack portrait using the existing low-res silhouette pass. */
+  cutout(): string {
+    const sprite = this.capture();
+    const { width: w, height: h } = sprite;
+    const ctx = sprite.getContext('2d')!;
+    const pixels = ctx.getImageData(0, 0, w, h);
+    const mask = new Uint8Array(w * h * 4);
+    this.renderer.readRenderTargetPixels(this.rtMask, 0, 0, w, h, mask);
+    let left = w, right = -1, top = h, bottom = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!mask[((h - 1 - y) * w + x) * 4]) {
+        pixels.data[(y * w + x) * 4 + 3] = 0;
+        continue;
+      }
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+    if (right < 0) return sprite.toDataURL();
+    sprite.width = right - left + 1; sprite.height = bottom - top + 1;
+    ctx.putImageData(pixels, -left, -top);
+    return sprite.toDataURL();
   }
 
   get transitioning(): boolean { return !!this.trans; }
@@ -432,7 +465,24 @@ export class Stage {
 
   hold = false;
 
-  poke(): void { if (!this.trans) { this.live?.life.poke(); this.onPoke?.(); } }
+  poke(): void { if (!this.trans && !this.treat?.group.visible) { this.live?.life.poke(); this.onPoke?.(); } }
+
+  feed(): boolean {
+    if (this.disposed || !this.live || this.trans || this.treat?.group.visible) return false;
+    if (!this.treat) {
+      this.treat = new Treat(this.reduced, MASK_LAYER);
+      this.scene.add(this.treat.group);
+    }
+    this.treat.start();
+    this.onFeeding?.(true);
+    return true;
+  }
+
+  private finishFeeding() {
+    if (!this.treat?.group.visible) return;
+    this.treat.group.visible = false;
+    this.onFeeding?.(false);
+  }
 
   // ───────────────────────── transitions ─────────────────────────
 
@@ -570,7 +620,10 @@ export class Stage {
     const lives = this.trans ? [this.trans.old, this.live!] : this.live ? [this.live] : [];
     for (const l of lives) {
       if (l === this.live) l.rig.root.rotation.y = this.yaw;
-      l.life.update(dt, l === this.live ? pointer : null);
+      const treat = this.treat?.group.visible && l === this.live ? this.treat : null;
+      if (treat) treat.time += dt;
+      l.life.update(dt, l === this.live ? pointer : null, treat?.time);
+      if (treat?.update(l.rig, dt)) this.finishFeeding();
       for (const u of [l.diorama, l.sky, l.aura]) u.update(dt, this.time);
       this.useLive(l);
       l.fx.update(dt, this.time, { camera: this.camera, pointer: l === this.live && pointer ? this.pointerNdc : null });
@@ -593,7 +646,7 @@ export class Stage {
     const viewH = Math.max(2.3, (h * this.low.y) / targetPx, 3.3 / this.camera.aspect, (h * 1.3) / clear);
     const dist = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const elev = THREE.MathUtils.degToRad(11);
-    const look = new THREE.Vector3(0, h * 0.5 + viewH * 0.06 - (viewH * (bottom - top)) / 2, 0);
+    const look = new THREE.Vector3(0, h * 0.5 + viewH * (this.opts.interactive === false ? 0.06 : 0.013) - (viewH * (bottom - top)) / 2, 0);
     this.camera.position.set(0, look.y + Math.sin(elev) * dist, Math.cos(elev) * dist);
     this.camera.lookAt(look);
     l.cam.pos.copy(this.camera.position);
@@ -732,7 +785,7 @@ export class Stage {
   }
 }
 
-const REST_YAW = -0.38;
+const REST_YAW = -0.19;
 const MASK_LAYER = 1;
 
 /** Summons use a different transition every time. */

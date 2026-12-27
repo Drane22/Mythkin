@@ -93,9 +93,14 @@ export class Voice {
 
   dispose() { void this.ctx?.close(); }
 
-  note(key: number) {
+  foil(action: 'pull' | 'rip' | 'flick') {
     if (!this.ctx || this.muted) return;
-    this.mallet(this.ctx.currentTime, [293.66, 369.99, 440, 587.33][key], 0.12);
+    const t = this.ctx.currentTime;
+    if (action === 'pull') return this.noise(t, .05, .12, 'bandpass', 4100, 'hit', 1200);
+    if (action === 'flick') return this.noise(t, .14, .13, 'bandpass', 600, 'swell', 4600);
+    for (let i = 0; i < 10; i++)
+      this.noise(t + i * .014, .065, .11, 'bandpass', 1100 + i * 420, 'hit', 700);
+    this.mallet(t + .15, 120, .2);
   }
 
   summon(g: Genome, quick: boolean) {

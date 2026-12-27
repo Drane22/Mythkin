@@ -1,3 +1,4 @@
+import '@fontsource-variable/nunito-sans/wght.css';
 import '@fontsource/silkscreen/latin-400.css';
 import '@fontsource/silkscreen/latin-700.css';
 import { StrictMode } from 'react';

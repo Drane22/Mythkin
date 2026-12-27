@@ -82,6 +82,7 @@ export interface Palette {
 }
 
 export interface Genome {
+  donor?: { name: string; salt: number };
   version: typeof V5;
   name: string;
   salt: number;

@@ -3,6 +3,7 @@ import { lore } from './lore';
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { Genome, Rarity } from '../v5/types';
 import { RARITY_INK, type CardFormat } from './card';
+import { displayName } from './links';
 
 const finish: Record<Rarity, [string, string, number]> = {
   COMMON: ['Satin silver', '#8191b4, #fff, #b3c5da', .16],
@@ -51,12 +52,12 @@ export function FoilCard({ genome, src, format }: { genome: Genome; src: string;
       <div className="foil-face" ref={face} data-shiny={genome.shiny}
         aria-hidden={back}
         style={{'--foil': spectrum, '--power': strength, '--edge': RARITY_INK[genome.rarity]} as CSSProperties}>
-        <img draggable={false} src={src} alt={genome.name + ' · ' + genome.rarity + ' trading card'} />
+        <img draggable={false} src={src} alt={displayName(genome) + ' · ' + genome.rarity + ' trading card'} />
         <i className="foil-film"/><i className="foil-glare"/>
       </div>
       <div className="card-reverse" aria-hidden={!back} style={{'--edge': RARITY_INK[genome.rarity]} as CSSProperties}>
         <small>✦ {MYTHOS[genome.mythology].label} myth ✦</small>
-        <strong>{genome.name}</strong>
+        <strong title={displayName(genome)}>{displayName(genome)}</strong>
         <div className="swatches" aria-hidden="true">
           {[genome.palette.skin, genome.palette.belly, genome.palette.iris, genome.palette.metal, genome.palette.accent]
             .map((color,i) => <i key={i} style={{background:color}} />)}

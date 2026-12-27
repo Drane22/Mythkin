@@ -1,6 +1,6 @@
 import { normalizeName } from '../v5/rng';
 
-// Share links carry only the (normalised) name and the reroll salt: the monster is rebuilt from them.
+// A fusion adds a second normalized name and roll. No image or album data travels with the link.
 // Shape: ?v=5&n=<base64url(name)>[&r=<salt>]. Older links (v1–v4) still open: their name is summoned in v5.
 
 function b64url(str: string): string {
@@ -14,15 +14,32 @@ function fromB64url(s: string): string {
   return new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
 }
 
-export interface Summon { name: string; salt: number }
+export interface Roll { name: string; salt: number }
+export interface Summon extends Roll { donor?: Roll }
 
-export function shareUrl({ name, salt }: Summon): string {
+export const displayName = (s: Summon) => s.donor ? s.name + ' + ' + s.donor.name : s.name;
+
+export function validRoll(r: Roll) {
+  return r && typeof r.name === 'string' && !!normalizeName(r.name) &&
+    Number.isInteger(r.salt) && r.salt >= 0 && r.salt <= 9999;
+}
+
+export function summonKey(s: Summon): string {
+  const base = normalizeName(s.name) + ':' + s.salt;
+  return s.donor ? base + '+' + normalizeName(s.donor.name) + ':' + s.donor.salt : base;
+}
+
+export function shareUrl({ name, salt, donor }: Summon): string {
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('v', '5');
   url.searchParams.set('n', b64url(normalizeName(name) || 'nameless'));
   if (salt) url.searchParams.set('r', String(salt));
+  if (donor) {
+    url.searchParams.set('mix', b64url(normalizeName(donor.name)));
+    if (donor.salt) url.searchParams.set('mr', String(donor.salt));
+  }
   return url.toString();
 }
 
@@ -33,7 +50,11 @@ export function readShareUrl(): Summon | null {
     if (!n) return null;
     const name = normalizeName(fromB64url(n));
     const salt = Math.max(0, Math.min(9999, Math.floor(Number(p.get('r') ?? 0)) || 0));
-    return name ? { name, salt } : null;
+    if (!name) return null;
+    const mix = p.get('mix');
+    if (!mix) return { name, salt };
+    const donor = { name: normalizeName(fromB64url(mix)), salt: Number(p.get('mr') ?? 0) };
+    return validRoll(donor) ? { name, salt, donor } : null;
   } catch {
     return null;
   }
